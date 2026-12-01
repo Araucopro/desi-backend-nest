@@ -19,6 +19,15 @@ import { TenantContextService } from '../multitenant/tenant-context.service';
 import { FinancialMovementsService } from '../financial-movements/financial-movements.service';
 import { TransactionRunnerService } from '../common/services/transaction-runner.service';
 import { getYearBoundsInTimezone } from '../common/utils/date-timezone.util';
+import { TenantAbility } from '../auth/ability/ability.factory';
+import {
+  JwtPayload,
+  MasterJwtPayload,
+} from '../auth/interfaces/jwt-payload.interface';
+import {
+  accountingStoreIDs,
+  accountingTenantID,
+} from '../common/helpers/accounting-access.helper';
 
 type ExpenseSummaryRow = {
   month: string | number;
@@ -232,9 +241,11 @@ export class ExpensesService {
   async update(id: string, updateExpenseDto: UpdateExpenseDto) {
     return this.runInTransaction(async (manager) => {
       const repo = manager.getRepository(Expense);
+      const tenantID = this.tenantContext?.getTenantId();
       const expense = await repo.findOne({
-        where: { id },
+        where: { id, ...(tenantID ? { tenantID } : {}) },
         relations: ['store'],
+        lock: { mode: 'pessimistic_write', tables: ['Expense'] },
       });
       if (!expense) throw new NotFoundException('Expense not found');
 
@@ -250,6 +261,40 @@ export class ExpensesService {
       const saved = await repo.save(updatedExpense);
       await this.financialMovementsService.recordExpense(manager, saved);
       return saved;
+    });
+  }
+
+  async approve(
+    id: string,
+    user: JwtPayload | MasterJwtPayload,
+    ability: TenantAbility,
+  ) {
+    const tenantID = accountingTenantID(user, this.tenantContext);
+    return this.runInTransaction(async (manager) => {
+      const repo = manager.getRepository(Expense);
+      const expense = await repo.findOne({
+        where: { id, tenantID },
+        relations: ['store'],
+        lock: { mode: 'pessimistic_write', tables: ['Expense'] },
+      });
+      if (!expense) throw new NotFoundException('Expense not found');
+
+      await accountingStoreIDs(
+        manager,
+        tenantID,
+        user,
+        ability,
+        expense.store.storeID,
+      );
+
+      // Idempotente: aprobar un gasto ya aprobado no es un error.
+      if (expense.approved) return expense;
+
+      await repo.update({ id, tenantID }, { approved: true });
+      return repo.findOneOrFail({
+        where: { id, tenantID },
+        relations: ['store'],
+      });
     });
   }
 

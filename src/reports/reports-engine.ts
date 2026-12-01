@@ -1,5 +1,10 @@
 import { DteDocument } from '../dte/entities/dte-document.entity';
-import { FinancialMovementCategory } from '../financial-movements/entities/financial-movement.entity';
+import {
+  FinancialMovement,
+  FinancialMovementCategory,
+  FinancialMovementDirection,
+  FinancialMovementSourceType,
+} from '../financial-movements/entities/financial-movement.entity';
 import { Sale } from '../sales/entities/sale.entity';
 import {
   IncomeStatementExpenseDetailDto,
@@ -7,6 +12,11 @@ import {
   IncomeStatementTotalsDto,
 } from './dto/income-statement.dto';
 import { SalesReportResponseDto } from './dto/sales-report.dto';
+import {
+  DiarioDto,
+  DiarioMovimientoDto,
+  DiarioResumenCategoriaDto,
+} from './dto/diario.dto';
 import {
   buildTotals,
   CountTotalAggregate,
@@ -193,5 +203,141 @@ export function buildSalesReportResult(input: {
       limit: input.limit,
       total: input.total + input.notesTotal,
     },
+  };
+}
+
+export type DiarioExpenseInfo = {
+  name: string;
+  approved: boolean;
+};
+
+export function buildDiarioReport(input: {
+  movements: FinancialMovement[];
+  expenseById: Map<string, DiarioExpenseInfo>;
+  dteFolioById: Map<string, number | null>;
+  saleFolioById: Map<string, number | null>;
+  mes: string;
+  storeId?: string;
+}): DiarioDto {
+  const toISODate = (value: Date | string): string => {
+    if (value instanceof Date) return value.toISOString().slice(0, 10);
+    return String(value).slice(0, 10);
+  };
+
+  const categoryOf = (category: FinancialMovementCategory) =>
+    input.movements.filter((movement) => movement.category === category);
+
+  const sumBy = (
+    rows: FinancialMovement[],
+    pick: (movement: FinancialMovement) => number,
+  ) => rows.reduce((acc, movement) => acc + pick(movement), 0);
+
+  const resumen: DiarioResumenCategoriaDto[] = (
+    Object.values(FinancialMovementCategory) as FinancialMovementCategory[]
+  ).map((categoria) => {
+    const rows = categoryOf(categoria);
+    return {
+      categoria,
+      cantidadMovimientos: rows.length,
+      total: toMoney(sumBy(rows, (m) => toNumber(m.amount))),
+      totalIva: toMoney(sumBy(rows, (m) => toNumber(m.taxAmount))),
+      creditoFiscal: toMoney(
+        sumBy(rows, (m) => (m.taxCredit ? toNumber(m.taxAmount) : 0)),
+      ),
+      aceptado: toMoney(
+        sumBy(rows, (m) => (m.acceptedForTax ? toNumber(m.amount) : 0)),
+      ),
+      rechazado: toMoney(
+        sumBy(rows, (m) => (!m.acceptedForTax ? toNumber(m.amount) : 0)),
+      ),
+    };
+  });
+
+  const ingresos = toMoney(
+    sumBy(input.movements, (m) =>
+      m.direction === FinancialMovementDirection.INGRESO
+        ? toNumber(m.amount)
+        : 0,
+    ),
+  );
+  const egresos = toMoney(
+    sumBy(input.movements, (m) =>
+      m.direction === FinancialMovementDirection.EGRESO
+        ? toNumber(m.amount)
+        : 0,
+    ),
+  );
+
+  const movimientos: DiarioMovimientoDto[] = input.movements.map((movement) => {
+    const base = {
+      id: movement.financialMovementID,
+      fecha: toISODate(movement.date),
+      direccion: movement.direction,
+      categoria: movement.category,
+      monto: toMoney(toNumber(movement.amount)),
+      iva: toMoney(toNumber(movement.taxAmount)),
+      creditoFiscal: movement.taxCredit,
+      aceptadoParaImpuestos: movement.acceptedForTax,
+      origen: movement.sourceType,
+      origenId: movement.sourceID,
+      origenDetalle: '',
+    };
+
+    switch (movement.sourceType) {
+      case FinancialMovementSourceType.EXPENSE: {
+        const expense = input.expenseById.get(movement.sourceID);
+        return {
+          ...base,
+          origenDetalle: expense ? expense.name : 'Gasto (eliminado)',
+          gastoId: movement.sourceID,
+          gastoAprobado: expense?.approved,
+        };
+      }
+      case FinancialMovementSourceType.DTE_DOCUMENT: {
+        const folio = input.dteFolioById.get(movement.sourceID);
+        return {
+          ...base,
+          origenDetalle:
+            folio != null ? `DTE folio ${folio}` : 'DTE (sin folio)',
+        };
+      }
+      case FinancialMovementSourceType.SALE_NOTE: {
+        const folio = input.saleFolioById.get(movement.sourceID);
+        return {
+          ...base,
+          origenDetalle:
+            folio != null ? `Nota de venta folio ${folio}` : 'Nota de venta',
+        };
+      }
+      case FinancialMovementSourceType.PURCHASE_ORDER:
+        return { ...base, origenDetalle: 'Orden de compra' };
+      case FinancialMovementSourceType.RETURN:
+        return { ...base, origenDetalle: 'Devolución' };
+      default:
+        return { ...base, origenDetalle: movement.sourceType };
+    }
+  });
+
+  const pendientesAprobacion = movimientos.filter(
+    (movement) => movement.gastoAprobado === false,
+  ).length;
+
+  return {
+    mes: input.mes,
+    storeId: input.storeId,
+    resumen,
+    totales: {
+      ingresos,
+      egresos,
+      neto: toMoney(ingresos - egresos),
+      totalIva: toMoney(sumBy(input.movements, (m) => toNumber(m.taxAmount))),
+      creditoFiscal: toMoney(
+        sumBy(input.movements, (m) =>
+          m.taxCredit ? toNumber(m.taxAmount) : 0,
+        ),
+      ),
+    },
+    pendientesAprobacion,
+    movimientos,
   };
 }

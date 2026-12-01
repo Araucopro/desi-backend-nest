@@ -1,5 +1,9 @@
 import { ExpenseType } from '../expenses/entities/expense.entity';
 import { ReportsService } from './reports.service';
+import {
+  ACCOUNTING_ADMIN_ABILITY,
+  ACCOUNTING_USER,
+} from '../test/accounting.fixtures';
 
 type BuilderState = {
   alias: string;
@@ -510,5 +514,131 @@ describe('ReportsService', () => {
     expect(result.periodSummary.yesterday).toEqual({ count: 3, total: 3500 });
     expect(result.periodSummary.month).toEqual({ count: 3, total: 3500 });
     expect(result.meta).toEqual({ page: 1, limit: 50, total: 0 });
+  });
+
+  describe('getDiario', () => {
+    const createMovementRepoMock = (
+      movements: Array<Record<string, unknown>>,
+    ) => ({
+      createQueryBuilder: jest.fn().mockReturnValue({
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        orderBy: jest.fn().mockReturnThis(),
+        addOrderBy: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue(movements),
+      }),
+    });
+
+    const createFindRepoMock = (rows: Array<Record<string, unknown>>) => ({
+      find: jest.fn().mockResolvedValue(rows),
+    });
+
+    it('devuelve el Diario del mes con resumen, totales y detalle', async () => {
+      const movementsRepo = createMovementRepoMock([
+        {
+          financialMovementID: 'mov-2',
+          date: new Date('2026-11-06T00:00:00.000Z'),
+          direction: 'EGRESO',
+          category: 'GASTO_ADMINISTRATIVO',
+          amount: 10,
+          taxAmount: 1.9,
+          taxCredit: true,
+          acceptedForTax: true,
+          sourceType: 'EXPENSE',
+          sourceID: 'exp-1',
+        },
+        {
+          financialMovementID: 'mov-1',
+          date: new Date('2026-11-05T00:00:00.000Z'),
+          direction: 'INGRESO',
+          category: 'VENTA',
+          amount: 100.5,
+          taxAmount: 19.1,
+          taxCredit: false,
+          acceptedForTax: true,
+          sourceType: 'DTE_DOCUMENT',
+          sourceID: 'dte-1',
+        },
+      ]);
+      const service = new ReportsService(
+        createFindRepoMock([{ dteDocumentID: 'dte-1', folio: 123 }]) as any,
+        movementsRepo as any,
+        createFindRepoMock([]) as any,
+        createFindRepoMock([
+          { id: 'exp-1', name: 'Limpieza', approved: false },
+        ]) as any,
+      );
+
+      const result = await service.getDiario(
+        { mes: '2026-11' },
+        ACCOUNTING_USER,
+        ACCOUNTING_ADMIN_ABILITY,
+      );
+
+      expect(result.mes).toBe('2026-11');
+      expect(result.totales.neto).toBe(90.5);
+      expect(result.pendientesAprobacion).toBe(1);
+      expect(result.movimientos[0]).toMatchObject({
+        origenDetalle: 'Limpieza',
+        gastoAprobado: false,
+      });
+      expect(result.movimientos[1]).toMatchObject({
+        origenDetalle: 'DTE folio 123',
+      });
+    });
+
+    it('limita la consulta al mes pedido en la zona horaria del tenant', async () => {
+      const movementsRepo = createMovementRepoMock([]);
+      const service = new ReportsService(
+        createFindRepoMock([]) as any,
+        movementsRepo as any,
+        createFindRepoMock([]) as any,
+        createFindRepoMock([]) as any,
+      );
+
+      await service.getDiario(
+        { mes: '2026-11' },
+        ACCOUNTING_USER,
+        ACCOUNTING_ADMIN_ABILITY,
+      );
+
+      const qb = movementsRepo.createQueryBuilder.mock.results[0].value;
+      expect(qb.where).toHaveBeenCalledWith('movement.tenantID = :tenantID', {
+        tenantID: ACCOUNTING_USER.tenantId,
+      });
+      const whereCall = qb.andWhere.mock.calls[0];
+      expect(String(whereCall[1].start)).toContain('2026-11-01');
+      expect(String(whereCall[1].end)).toContain('2026-12-01');
+    });
+
+    it('filtra por tienda y categoría', async () => {
+      const movementsRepo = createMovementRepoMock([]);
+      const service = new ReportsService(
+        createFindRepoMock([]) as any,
+        movementsRepo as any,
+        createFindRepoMock([]) as any,
+        createFindRepoMock([]) as any,
+      );
+
+      await service.getDiario(
+        {
+          mes: '2026-11',
+          storeId: 'store-1',
+          categoria: 'GASTO_ADMINISTRATIVO' as any,
+        },
+        ACCOUNTING_USER,
+        ACCOUNTING_ADMIN_ABILITY,
+      );
+
+      const qb = movementsRepo.createQueryBuilder.mock.results[0].value;
+      expect(qb.andWhere).toHaveBeenCalledWith(
+        'movement.storeID IN (:...storeIDs)',
+        { storeIDs: ['store-1'] },
+      );
+      expect(qb.andWhere).toHaveBeenCalledWith(
+        'movement.category = :category',
+        { category: 'GASTO_ADMINISTRATIVO' },
+      );
+    });
   });
 });

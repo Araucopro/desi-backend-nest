@@ -18,6 +18,7 @@ import {
   getStartOfDayInTimezone,
   getStartOfMonthInTimezone,
   getYearBoundsInTimezone,
+  zonedDateTimeToUtc,
 } from '../common/utils/date-timezone.util';
 
 export type FinancialMovementRow = {
@@ -96,6 +97,21 @@ export function getYearBounds(
   timeZone: string = DEFAULT_TIMEZONE,
 ) {
   return getYearBoundsInTimezone(year, timeZone);
+}
+
+export function parseMes(mes: string): { year: number; month: number } {
+  const [year, month] = mes.split('-').map(Number);
+  return { year, month };
+}
+
+export function getMonthBounds(
+  year: number,
+  month: number,
+  timeZone: string = DEFAULT_TIMEZONE,
+) {
+  const start = zonedDateTimeToUtc(year, month, 1, 0, 0, 0, timeZone);
+  const end = zonedDateTimeToUtc(year, month + 1, 1, 0, 0, 0, timeZone);
+  return { start, end };
 }
 
 export function getMonthLabels() {

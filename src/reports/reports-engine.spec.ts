@@ -1,12 +1,15 @@
 import { DteDocumentStatus } from '../dte/entities/dte-document.entity';
 import {
+  FinancialMovement,
   FinancialMovementCategory,
   FinancialMovementDirection,
+  FinancialMovementSourceType,
 } from '../financial-movements/entities/financial-movement.entity';
 import { ExpenseType } from '../expenses/entities/expense.entity';
 import { SaleStatus, SaleType } from '../sales/entities/sale.entity';
 import { FinancialMovementRow } from './report-helpers';
 import {
+  buildDiarioReport,
   buildIncomeStatementReport,
   buildPeriodBoundaries,
   buildSalesReportResult,
@@ -186,5 +189,122 @@ describe('reports-engine', () => {
       expect.objectContaining({ dteDocumentID: 'dte-1' }),
     ]);
     expect(result.meta).toEqual({ page: 2, limit: 1, total: 2 });
+  });
+});
+
+describe('buildDiarioReport', () => {
+  const movement = (
+    overrides: Partial<FinancialMovement>,
+  ): FinancialMovement =>
+    ({
+      financialMovementID: 'mov-1',
+      tenantID: 'tenant-1',
+      storeID: 'store-1',
+      date: new Date('2026-11-05T00:00:00.000Z'),
+      direction: FinancialMovementDirection.EGRESO,
+      category: FinancialMovementCategory.GASTO_ADMINISTRATIVO,
+      amount: 10000,
+      taxAmount: 1900,
+      taxCredit: true,
+      acceptedForTax: true,
+      sourceType: FinancialMovementSourceType.EXPENSE,
+      sourceID: 'exp-1',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      ...overrides,
+    }) as FinancialMovement;
+
+  it('agrupa el mes por categoría y marca los gastos pendientes de aprobación', () => {
+    const result = buildDiarioReport({
+      movements: [
+        movement({
+          financialMovementID: 'mov-venta',
+          direction: FinancialMovementDirection.INGRESO,
+          category: FinancialMovementCategory.VENTA,
+          amount: 100.5,
+          taxAmount: 19.1,
+          taxCredit: false,
+          sourceType: FinancialMovementSourceType.DTE_DOCUMENT,
+          sourceID: 'dte-1',
+        }),
+        movement({
+          financialMovementID: 'mov-gasto-ok',
+          amount: 10,
+          taxAmount: 1.9,
+          sourceID: 'exp-ok',
+        }),
+        movement({
+          financialMovementID: 'mov-gasto-pendiente',
+          category: FinancialMovementCategory.GASTO_OPERACIONAL,
+          amount: 5,
+          taxAmount: 0.95,
+          acceptedForTax: false,
+          sourceID: 'exp-pendiente',
+        }),
+      ],
+      expenseById: new Map([
+        ['exp-ok', { name: 'Limpieza', approved: true }],
+        ['exp-pendiente', { name: 'Insumos', approved: false }],
+      ]),
+      dteFolioById: new Map([['dte-1', 123]]),
+      saleFolioById: new Map(),
+      mes: '2026-11',
+    });
+
+    expect(result.mes).toBe('2026-11');
+    expect(result.totales).toEqual({
+      ingresos: 100.5,
+      egresos: 15,
+      neto: 85.5,
+      totalIva: 21.95,
+      creditoFiscal: 2.85,
+    });
+    expect(result.pendientesAprobacion).toBe(1);
+    expect(result.movimientos).toHaveLength(3);
+    expect(result.movimientos[0]).toMatchObject({
+      origenDetalle: 'DTE folio 123',
+    });
+    expect(result.movimientos[1]).toMatchObject({
+      origenDetalle: 'Limpieza',
+      gastoId: 'exp-ok',
+      gastoAprobado: true,
+    });
+    expect(result.movimientos[2]).toMatchObject({
+      origenDetalle: 'Insumos',
+      gastoAprobado: false,
+    });
+    const gastosAdmin = result.resumen.find(
+      (item) =>
+        item.categoria === FinancialMovementCategory.GASTO_ADMINISTRATIVO,
+    );
+    expect(gastosAdmin).toMatchObject({
+      cantidadMovimientos: 1,
+      total: 10,
+      creditoFiscal: 1.9,
+      aceptado: 10,
+      rechazado: 0,
+    });
+  });
+
+  it('devuelve las 6 categorías en cero cuando el mes no tiene movimientos', () => {
+    const result = buildDiarioReport({
+      movements: [],
+      expenseById: new Map(),
+      dteFolioById: new Map(),
+      saleFolioById: new Map(),
+      mes: '2026-11',
+    });
+
+    expect(result.resumen).toHaveLength(6);
+    expect(result.resumen.every((item) => item.total === 0)).toBe(true);
+    expect(result.totales).toEqual({
+      ingresos: 0,
+      egresos: 0,
+      neto: 0,
+      totalIva: 0,
+      creditoFiscal: 0,
+    });
+    expect(result.pendientesAprobacion).toBe(0);
+    expect(result.movimientos).toEqual([]);
   });
 });

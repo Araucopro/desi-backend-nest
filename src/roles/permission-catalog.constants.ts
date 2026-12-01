@@ -16,6 +16,20 @@ export interface PermissionCatalogEntry {
  */
 export const PERMISSION_CATALOG: readonly PermissionCatalogEntry[] = [
   {
+    key: 'reports:diario:read',
+    subject: 'Diario',
+    action: 'read',
+    supportsOwnScope: false,
+    description: 'Ver el diario contable de las tiendas autorizadas',
+  },
+  {
+    key: 'expenses:approve',
+    subject: 'Expense',
+    action: 'approve',
+    supportsOwnScope: false,
+    description: 'Aprobar gastos de las tiendas autorizadas',
+  },
+  {
     key: 'sales:read',
     subject: 'Sale',
     action: 'read',
