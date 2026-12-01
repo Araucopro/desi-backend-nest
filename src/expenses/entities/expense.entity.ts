@@ -76,6 +76,13 @@ export class Expense {
   @Column({ type: 'boolean', default: true })
   taxCredit!: boolean;
 
+  @ApiProperty({
+    description: 'Indica si el gasto fue aprobado en el Diario Contable',
+    example: false,
+  })
+  @Column({ type: 'boolean', default: false })
+  approved!: boolean;
+
   @Column({ type: 'varchar', length: 255, nullable: true })
   supportDocument!: string | null;
 

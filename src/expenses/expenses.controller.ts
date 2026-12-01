@@ -9,6 +9,7 @@ import {
   Delete,
   HttpCode,
   HttpStatus,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { ExpensesService } from './expenses.service';
 import { CreateExpenseDto } from './dto/create-expense.dto';
@@ -18,6 +19,14 @@ import { Expense } from './entities/expense.entity';
 import { CustomMessage } from '../common/decorators/response-message';
 import { ExpenseSummaryDto } from './dto/expense-summary.dto';
 import { ExpenseSummaryQueryDto } from './dto/expense-summary-query.dto';
+import { RequirePermission } from '../auth/decorators/require-permission.decorator';
+import { GetUser } from '../auth/decorators/get-user.decorator';
+import { GetAbility } from '../auth/decorators/get-ability.decorator';
+import { TenantAbility } from '../auth/ability/ability.factory';
+import {
+  JwtPayload,
+  MasterJwtPayload,
+} from '../auth/interfaces/jwt-payload.interface';
 
 @ApiTags('Gestión de Gastos')
 @Controller('expenses')
@@ -123,6 +132,39 @@ export class ExpensesController {
   })
   update(@Param('id') id: string, @Body() updateExpenseDto: UpdateExpenseDto) {
     return this.expensesService.update(id, updateExpenseDto);
+  }
+
+  @Patch(':id/aprobar')
+  @RequirePermission('expenses:approve')
+  @ApiOperation({
+    summary: 'Aprobar un gasto en el Diario Contable',
+    description:
+      'Marca el gasto como aprobado en el Diario Contable del mes. No modifica montos ni el ledger financiero.',
+  })
+  @ApiParam({
+    name: 'id',
+    description: 'ID del gasto a aprobar (UUID)',
+    type: String,
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'El gasto ha sido aprobado exitosamente.',
+    type: Expense,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Gasto no encontrado para aprobar.',
+  })
+  @ApiResponse({
+    status: 403,
+    description: 'Sin permiso expenses:approve o sin acceso a la tienda.',
+  })
+  approve(
+    @Param('id', ParseUUIDPipe) id: string,
+    @GetUser() user: JwtPayload | MasterJwtPayload,
+    @GetAbility() ability: TenantAbility,
+  ) {
+    return this.expensesService.approve(id, user, ability);
   }
 
   @Delete(':id')
