@@ -368,4 +368,41 @@ describe('ExpensesService', () => {
       );
     });
   });
+
+  describe('approve', () => {
+    it('marca el gasto como aprobado', async () => {
+      const pending = { ...mockExpense, approved: false };
+      mockExpenseRepository.findOne.mockResolvedValue(pending);
+      mockExpenseRepository.save.mockImplementation(
+        async (expense: Expense) => expense,
+      );
+
+      const result = await service.approve('expense-uuid-1');
+
+      expect(result.approved).toBe(true);
+      expect(mockExpenseRepository.save).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'expense-uuid-1', approved: true }),
+      );
+    });
+
+    it('no falla si el gasto ya está aprobado', async () => {
+      mockExpenseRepository.findOne.mockResolvedValue({
+        ...mockExpense,
+        approved: true,
+      });
+
+      const result = await service.approve('expense-uuid-1');
+
+      expect(result.approved).toBe(true);
+      expect(mockExpenseRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('lanza NotFoundException si el gasto no existe', async () => {
+      mockExpenseRepository.findOne.mockResolvedValue(null);
+
+      await expect(service.approve('inexistente')).rejects.toThrow(
+        NotFoundException,
+      );
+    });
+  });
 });

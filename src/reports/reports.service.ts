@@ -3,19 +3,31 @@ import { InjectRepository } from '@nestjs/typeorm';
 import {
   EntityManager,
   EntityTarget,
+  In,
   ObjectLiteral,
   Repository,
 } from 'typeorm';
 import { DteDocument } from '../dte/entities/dte-document.entity';
-import { FinancialMovement } from '../financial-movements/entities/financial-movement.entity';
+import { Expense } from '../expenses/entities/expense.entity';
+import {
+  FinancialMovement,
+  FinancialMovementSourceType,
+} from '../financial-movements/entities/financial-movement.entity';
 import { IncomeStatementQueryDto } from './dto/income-statement-query.dto';
 import { IncomeStatementDto } from './dto/income-statement.dto';
 import { ReportsSaleFilterDto } from './dto/report-salesFilter.dto';
 import { SalesReportResponseDto } from './dto/sales-report.dto';
+import { DiarioQueryDto } from './dto/diario-query.dto';
+import { DiarioDto } from './dto/diario.dto';
 import { TenantContextService } from '../multitenant/tenant-context.service';
 import { Sale } from '../sales/entities/sale.entity';
 import { TransactionRunnerService } from '../common/services/transaction-runner.service';
-import { getYearBounds, normalizeDates } from './report-helpers';
+import {
+  getMonthBounds,
+  getYearBounds,
+  normalizeDates,
+  parseMes,
+} from './report-helpers';
 import {
   aggregateDteCountAndTotal,
   aggregateMovements,
@@ -23,11 +35,13 @@ import {
   fetchDocumentList,
   fetchDtePaymentBreakdown,
   fetchDteStatusBreakdown,
+  fetchMonthlyMovements,
   fetchSaleNoteList,
   fetchSalePaymentBreakdown,
   fetchSaleStatusBreakdown,
 } from './reports-repository.helpers';
 import {
+  buildDiarioReport,
   buildIncomeStatementReport,
   buildPeriodBoundaries,
   buildSalesReportResult,
@@ -42,6 +56,9 @@ export class ReportsService {
     private readonly financialMovementRepository: Repository<FinancialMovement>,
     @InjectRepository(Sale)
     private readonly saleRepository: Repository<Sale>,
+    @Optional()
+    @InjectRepository(Expense)
+    private readonly expenseRepository?: Repository<Expense>,
     @Optional() private readonly tenantContext?: TenantContextService,
     @Optional() private readonly transactionRunner?: TransactionRunnerService,
   ) {}
@@ -74,6 +91,14 @@ export class ReportsService {
         if (target === Sale) {
           return this.saleRepository;
         }
+        if (target === Expense) {
+          if (!this.expenseRepository) {
+            throw new Error(
+              'Repositorio de gastos no disponible fuera de contexto tenant',
+            );
+          }
+          return this.expenseRepository;
+        }
         throw new Error('Repositorio no disponible fuera de contexto tenant');
       },
     } as unknown as EntityManager;
@@ -104,6 +129,79 @@ export class ReportsService {
         months,
         totals,
       };
+    });
+  }
+
+  async getDiario(filter: DiarioQueryDto): Promise<DiarioDto> {
+    return this.runInTransaction(async (manager) => {
+      const timeZone = this.tenantContext?.getTimeZone() ?? 'America/Santiago';
+      const { year, month } = parseMes(filter.mes);
+      const { start, end } = getMonthBounds(year, month, timeZone);
+
+      const movementRepo = manager.getRepository(FinancialMovement);
+      const movements = await fetchMonthlyMovements(
+        movementRepo,
+        start,
+        end,
+        filter.storeId,
+        filter.categoria,
+      );
+
+      const uniqueIds = (sourceType: FinancialMovementSourceType) => [
+        ...new Set(
+          movements
+            .filter((movement) => movement.sourceType === sourceType)
+            .map((movement) => movement.sourceID),
+        ),
+      ];
+
+      const expenseIds = uniqueIds(FinancialMovementSourceType.EXPENSE);
+      const expenses =
+        expenseIds.length > 0
+          ? await manager.getRepository(Expense).find({
+              where: { id: In(expenseIds) },
+            })
+          : [];
+      const expenseById = new Map(
+        expenses.map((expense) => [
+          expense.id,
+          { name: expense.name, approved: expense.approved },
+        ]),
+      );
+
+      const dteIds = uniqueIds(FinancialMovementSourceType.DTE_DOCUMENT);
+      const documents =
+        dteIds.length > 0
+          ? await manager.getRepository(DteDocument).find({
+              where: { dteDocumentID: In(dteIds) },
+            })
+          : [];
+      const dteFolioById = new Map(
+        documents.map((document) => [
+          document.dteDocumentID,
+          document.folio ?? null,
+        ]),
+      );
+
+      const saleIds = uniqueIds(FinancialMovementSourceType.SALE_NOTE);
+      const sales =
+        saleIds.length > 0
+          ? await manager.getRepository(Sale).find({
+              where: { saleID: In(saleIds) },
+            })
+          : [];
+      const saleFolioById = new Map(
+        sales.map((sale) => [sale.saleID, sale.folio ?? null]),
+      );
+
+      return buildDiarioReport({
+        movements,
+        expenseById,
+        dteFolioById,
+        saleFolioById,
+        mes: filter.mes,
+        storeId: filter.storeId,
+      });
     });
   }
 

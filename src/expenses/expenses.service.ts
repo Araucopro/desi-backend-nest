@@ -253,6 +253,23 @@ export class ExpensesService {
     });
   }
 
+  async approve(id: string) {
+    return this.runInTransaction(async (manager) => {
+      const repo = manager.getRepository(Expense);
+      const expense = await repo.findOne({
+        where: { id },
+        relations: ['store'],
+      });
+      if (!expense) throw new NotFoundException('Expense not found');
+
+      // Idempotente: aprobar un gasto ya aprobado no es un error.
+      if (expense.approved) return expense;
+
+      expense.approved = true;
+      return repo.save(expense);
+    });
+  }
+
   async remove(id: string) {
     return this.runInTransaction(async (manager) => {
       const repo = manager.getRepository(Expense);

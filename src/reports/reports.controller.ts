@@ -5,6 +5,8 @@ import { IncomeStatementQueryDto } from './dto/income-statement-query.dto';
 import { IncomeStatementDto } from './dto/income-statement.dto';
 import { ReportsSaleFilterDto } from './dto/report-salesFilter.dto';
 import { SalesReportResponseDto } from './dto/sales-report.dto';
+import { DiarioQueryDto } from './dto/diario-query.dto';
+import { DiarioDto } from './dto/diario.dto';
 
 @Controller('reports')
 @ApiTags('Reportes')
@@ -35,6 +37,37 @@ export class ReportsController {
   })
   async incomeStatement(@Query() query: IncomeStatementQueryDto) {
     return this.reportsService.getIncomeStatement(query);
+  }
+
+  @Get('diario')
+  @ApiOperation({
+    summary: 'Diario contable del mes',
+    description:
+      'Devuelve los movimientos financieros del mes agrupados por categoría, con montos, IVA y crédito fiscal, más el detalle de cada movimiento con su documento origen y su estado de aprobación.',
+  })
+  @ApiQuery({
+    name: 'mes',
+    required: true,
+    description: 'Mes a consultar en formato YYYY-MM.',
+    example: '2026-11',
+  })
+  @ApiQuery({
+    name: 'storeId',
+    required: false,
+    description: 'ID de la tienda para filtrar el Diario.',
+  })
+  @ApiQuery({
+    name: 'categoria',
+    required: false,
+    description: 'Categoría para filtrar los movimientos del mes.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Diario contable del mes.',
+    type: DiarioDto,
+  })
+  async diario(@Query() query: DiarioQueryDto) {
+    return this.reportsService.getDiario(query);
   }
 
   @Get('sales')

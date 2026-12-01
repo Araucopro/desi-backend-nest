@@ -125,6 +125,30 @@ export class ExpensesController {
     return this.expensesService.update(id, updateExpenseDto);
   }
 
+  @Patch(':id/aprobar')
+  @ApiOperation({
+    summary: 'Aprobar un gasto en el Diario Contable',
+    description:
+      'Marca el gasto como aprobado en el Diario Contable del mes. No modifica montos ni el ledger financiero.',
+  })
+  @ApiParam({
+    name: 'id',
+    description: 'ID del gasto a aprobar (UUID)',
+    type: String,
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'El gasto ha sido aprobado exitosamente.',
+    type: Expense,
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'Gasto no encontrado para aprobar.',
+  })
+  approve(@Param('id') id: string) {
+    return this.expensesService.approve(id);
+  }
+
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({

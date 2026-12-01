@@ -1,6 +1,9 @@
 import { Repository } from 'typeorm';
 import { DteDocument } from '../dte/entities/dte-document.entity';
-import { FinancialMovement } from '../financial-movements/entities/financial-movement.entity';
+import {
+  FinancialMovement,
+  FinancialMovementCategory,
+} from '../financial-movements/entities/financial-movement.entity';
 import { Sale, SaleStatus, SaleType } from '../sales/entities/sale.entity';
 import { CountTotalAggregate, FinancialMovementRow } from './report-helpers';
 
@@ -266,4 +269,32 @@ export async function fetchSaleNoteList(
     .skip(0)
     .take(takeCount)
     .getManyAndCount();
+}
+
+export async function fetchMonthlyMovements(
+  repo: Repository<FinancialMovement>,
+  start: Date,
+  end: Date,
+  storeId?: string,
+  category?: FinancialMovementCategory,
+): Promise<FinancialMovement[]> {
+  const qb = repo
+    .createQueryBuilder('movement')
+    .where('movement.date >= :start AND movement.date < :end', {
+      start: start.toISOString(),
+      end: end.toISOString(),
+    });
+
+  if (storeId) {
+    qb.andWhere('movement.storeID = :storeId', { storeId });
+  }
+
+  if (category) {
+    qb.andWhere('movement.category = :category', { category });
+  }
+
+  return qb
+    .orderBy('movement.date', 'DESC')
+    .addOrderBy('movement.createdAt', 'DESC')
+    .getMany();
 }
