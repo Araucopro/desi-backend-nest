@@ -7,6 +7,14 @@ import { ReportsSaleFilterDto } from './dto/report-salesFilter.dto';
 import { SalesReportResponseDto } from './dto/sales-report.dto';
 import { DiarioQueryDto } from './dto/diario-query.dto';
 import { DiarioDto } from './dto/diario.dto';
+import { RequirePermission } from '../auth/decorators/require-permission.decorator';
+import { GetUser } from '../auth/decorators/get-user.decorator';
+import { GetAbility } from '../auth/decorators/get-ability.decorator';
+import { TenantAbility } from '../auth/ability/ability.factory';
+import {
+  JwtPayload,
+  MasterJwtPayload,
+} from '../auth/interfaces/jwt-payload.interface';
 
 @Controller('reports')
 @ApiTags('Reportes')
@@ -40,6 +48,7 @@ export class ReportsController {
   }
 
   @Get('diario')
+  @RequirePermission('reports:diario:read')
   @ApiOperation({
     summary: 'Diario contable del mes',
     description:
@@ -66,8 +75,16 @@ export class ReportsController {
     description: 'Diario contable del mes.',
     type: DiarioDto,
   })
-  async diario(@Query() query: DiarioQueryDto) {
-    return this.reportsService.getDiario(query);
+  @ApiResponse({
+    status: 403,
+    description: 'Sin permiso reports:diario:read o sin acceso a la tienda.',
+  })
+  async diario(
+    @Query() query: DiarioQueryDto,
+    @GetUser() user: JwtPayload | MasterJwtPayload,
+    @GetAbility() ability: TenantAbility,
+  ) {
+    return this.reportsService.getDiario(query, user, ability);
   }
 
   @Get('sales')

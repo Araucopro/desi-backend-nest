@@ -22,6 +22,15 @@ import { DiarioDto } from './dto/diario.dto';
 import { TenantContextService } from '../multitenant/tenant-context.service';
 import { Sale } from '../sales/entities/sale.entity';
 import { TransactionRunnerService } from '../common/services/transaction-runner.service';
+import { TenantAbility } from '../auth/ability/ability.factory';
+import {
+  JwtPayload,
+  MasterJwtPayload,
+} from '../auth/interfaces/jwt-payload.interface';
+import {
+  accountingStoreIDs,
+  accountingTenantID,
+} from '../common/helpers/accounting-access.helper';
 import {
   getMonthBounds,
   getYearBounds,
@@ -132,8 +141,20 @@ export class ReportsService {
     });
   }
 
-  async getDiario(filter: DiarioQueryDto): Promise<DiarioDto> {
+  async getDiario(
+    filter: DiarioQueryDto,
+    user: JwtPayload | MasterJwtPayload,
+    ability: TenantAbility,
+  ): Promise<DiarioDto> {
+    const tenantID = accountingTenantID(user, this.tenantContext);
     return this.runInTransaction(async (manager) => {
+      const storeIDs = await accountingStoreIDs(
+        manager,
+        tenantID,
+        user,
+        ability,
+        filter.storeId,
+      );
       const timeZone = this.tenantContext?.getTimeZone() ?? 'America/Santiago';
       const { year, month } = parseMes(filter.mes);
       const { start, end } = getMonthBounds(year, month, timeZone);
@@ -141,9 +162,10 @@ export class ReportsService {
       const movementRepo = manager.getRepository(FinancialMovement);
       const movements = await fetchMonthlyMovements(
         movementRepo,
+        tenantID,
         start,
         end,
-        filter.storeId,
+        storeIDs,
         filter.categoria,
       );
 
@@ -159,7 +181,7 @@ export class ReportsService {
       const expenses =
         expenseIds.length > 0
           ? await manager.getRepository(Expense).find({
-              where: { id: In(expenseIds) },
+              where: { tenantID, id: In(expenseIds) },
             })
           : [];
       const expenseById = new Map(
@@ -173,7 +195,7 @@ export class ReportsService {
       const documents =
         dteIds.length > 0
           ? await manager.getRepository(DteDocument).find({
-              where: { dteDocumentID: In(dteIds) },
+              where: { tenantID, dteDocumentID: In(dteIds) },
             })
           : [];
       const dteFolioById = new Map(
@@ -187,7 +209,7 @@ export class ReportsService {
       const sales =
         saleIds.length > 0
           ? await manager.getRepository(Sale).find({
-              where: { saleID: In(saleIds) },
+              where: { tenantID, saleID: In(saleIds) },
             })
           : [];
       const saleFolioById = new Map(

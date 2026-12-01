@@ -1,6 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { ReportsController } from './reports.controller';
 import { ReportsService } from './reports.service';
+import {
+  ACCOUNTING_ADMIN_ABILITY,
+  ACCOUNTING_USER,
+} from '../test/accounting.fixtures';
 
 describe('ReportsController', () => {
   let controller: ReportsController;
@@ -24,11 +28,21 @@ describe('ReportsController', () => {
   });
 
   it('delegates to the diario service', async () => {
-    expect(await controller.diario({ mes: '2026-11' } as any)).toEqual({
+    expect(
+      await controller.diario(
+        { mes: '2026-11' },
+        ACCOUNTING_USER,
+        ACCOUNTING_ADMIN_ABILITY,
+      ),
+    ).toEqual({
       foo: 'bar',
     });
-    expect(mockService.getDiario).toHaveBeenCalledWith({
-      mes: '2026-11',
-    } as any);
+    expect(mockService.getDiario).toHaveBeenCalledWith(
+      {
+        mes: '2026-11',
+      },
+      ACCOUNTING_USER,
+      ACCOUNTING_ADMIN_ABILITY,
+    );
   });
 });

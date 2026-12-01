@@ -273,20 +273,26 @@ export async function fetchSaleNoteList(
 
 export async function fetchMonthlyMovements(
   repo: Repository<FinancialMovement>,
+  tenantID: string,
   start: Date,
   end: Date,
-  storeId?: string,
+  storeIDs?: string[],
   category?: FinancialMovementCategory,
 ): Promise<FinancialMovement[]> {
   const qb = repo
     .createQueryBuilder('movement')
-    .where('movement.date >= :start AND movement.date < :end', {
+    .where('movement.tenantID = :tenantID', { tenantID })
+    .andWhere('movement.date >= :start AND movement.date < :end', {
       start: start.toISOString(),
       end: end.toISOString(),
     });
 
-  if (storeId) {
-    qb.andWhere('movement.storeID = :storeId', { storeId });
+  if (storeIDs) {
+    if (storeIDs.length === 0) {
+      qb.andWhere('1 = 0');
+    } else {
+      qb.andWhere('movement.storeID IN (:...storeIDs)', { storeIDs });
+    }
   }
 
   if (category) {

@@ -9,6 +9,7 @@ import {
   Delete,
   HttpCode,
   HttpStatus,
+  ParseUUIDPipe,
 } from '@nestjs/common';
 import { ExpensesService } from './expenses.service';
 import { CreateExpenseDto } from './dto/create-expense.dto';
@@ -18,6 +19,14 @@ import { Expense } from './entities/expense.entity';
 import { CustomMessage } from '../common/decorators/response-message';
 import { ExpenseSummaryDto } from './dto/expense-summary.dto';
 import { ExpenseSummaryQueryDto } from './dto/expense-summary-query.dto';
+import { RequirePermission } from '../auth/decorators/require-permission.decorator';
+import { GetUser } from '../auth/decorators/get-user.decorator';
+import { GetAbility } from '../auth/decorators/get-ability.decorator';
+import { TenantAbility } from '../auth/ability/ability.factory';
+import {
+  JwtPayload,
+  MasterJwtPayload,
+} from '../auth/interfaces/jwt-payload.interface';
 
 @ApiTags('Gestión de Gastos')
 @Controller('expenses')
@@ -126,6 +135,7 @@ export class ExpensesController {
   }
 
   @Patch(':id/aprobar')
+  @RequirePermission('expenses:approve')
   @ApiOperation({
     summary: 'Aprobar un gasto en el Diario Contable',
     description:
@@ -145,8 +155,16 @@ export class ExpensesController {
     status: 404,
     description: 'Gasto no encontrado para aprobar.',
   })
-  approve(@Param('id') id: string) {
-    return this.expensesService.approve(id);
+  @ApiResponse({
+    status: 403,
+    description: 'Sin permiso expenses:approve o sin acceso a la tienda.',
+  })
+  approve(
+    @Param('id', ParseUUIDPipe) id: string,
+    @GetUser() user: JwtPayload | MasterJwtPayload,
+    @GetAbility() ability: TenantAbility,
+  ) {
+    return this.expensesService.approve(id, user, ability);
   }
 
   @Delete(':id')

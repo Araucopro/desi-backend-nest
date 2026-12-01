@@ -4,6 +4,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUUID,
   Matches,
 } from 'class-validator';
 import { FinancialMovementCategory } from '../../financial-movements/entities/financial-movement.entity';
@@ -21,10 +22,10 @@ export class DiarioQueryDto {
   mes!: string;
 
   @IsOptional()
-  @IsString()
+  @IsUUID()
   @ApiPropertyOptional({
     description: 'ID de la tienda para filtrar el Diario',
-    example: 'store-uuid',
+    example: '550e8400-e29b-41d4-a716-446655440000',
   })
   storeId?: string;
 

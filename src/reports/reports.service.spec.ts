@@ -1,5 +1,9 @@
 import { ExpenseType } from '../expenses/entities/expense.entity';
 import { ReportsService } from './reports.service';
+import {
+  ACCOUNTING_ADMIN_ABILITY,
+  ACCOUNTING_USER,
+} from '../test/accounting.fixtures';
 
 type BuilderState = {
   alias: string;
@@ -565,7 +569,11 @@ describe('ReportsService', () => {
         ]) as any,
       );
 
-      const result = await service.getDiario({ mes: '2026-11' });
+      const result = await service.getDiario(
+        { mes: '2026-11' },
+        ACCOUNTING_USER,
+        ACCOUNTING_ADMIN_ABILITY,
+      );
 
       expect(result.mes).toBe('2026-11');
       expect(result.totales.neto).toBe(90.5);
@@ -588,10 +596,17 @@ describe('ReportsService', () => {
         createFindRepoMock([]) as any,
       );
 
-      await service.getDiario({ mes: '2026-11' });
+      await service.getDiario(
+        { mes: '2026-11' },
+        ACCOUNTING_USER,
+        ACCOUNTING_ADMIN_ABILITY,
+      );
 
       const qb = movementsRepo.createQueryBuilder.mock.results[0].value;
-      const whereCall = qb.where.mock.calls[0];
+      expect(qb.where).toHaveBeenCalledWith('movement.tenantID = :tenantID', {
+        tenantID: ACCOUNTING_USER.tenantId,
+      });
+      const whereCall = qb.andWhere.mock.calls[0];
       expect(String(whereCall[1].start)).toContain('2026-11-01');
       expect(String(whereCall[1].end)).toContain('2026-12-01');
     });
@@ -605,16 +620,20 @@ describe('ReportsService', () => {
         createFindRepoMock([]) as any,
       );
 
-      await service.getDiario({
-        mes: '2026-11',
-        storeId: 'store-1',
-        categoria: 'GASTO_ADMINISTRATIVO' as any,
-      });
+      await service.getDiario(
+        {
+          mes: '2026-11',
+          storeId: 'store-1',
+          categoria: 'GASTO_ADMINISTRATIVO' as any,
+        },
+        ACCOUNTING_USER,
+        ACCOUNTING_ADMIN_ABILITY,
+      );
 
       const qb = movementsRepo.createQueryBuilder.mock.results[0].value;
       expect(qb.andWhere).toHaveBeenCalledWith(
-        'movement.storeID = :storeId',
-        { storeId: 'store-1' },
+        'movement.storeID IN (:...storeIDs)',
+        { storeIDs: ['store-1'] },
       );
       expect(qb.andWhere).toHaveBeenCalledWith(
         'movement.category = :category',

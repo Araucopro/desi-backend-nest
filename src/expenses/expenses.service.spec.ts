@@ -5,6 +5,10 @@ import { Expense, ExpenseType } from './entities/expense.entity';
 import { Repository } from 'typeorm';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { FinancialMovementsService } from '../financial-movements/financial-movements.service';
+import {
+  ACCOUNTING_ADMIN_ABILITY,
+  ACCOUNTING_USER,
+} from '../test/accounting.fixtures';
 
 describe('ExpensesService', () => {
   let service: ExpensesService;
@@ -25,6 +29,8 @@ describe('ExpensesService', () => {
     findOne: jest.fn(),
     create: jest.fn(),
     save: jest.fn(),
+    update: jest.fn().mockResolvedValue({ affected: 1 }),
+    findOneOrFail: jest.fn(),
     remove: jest.fn(),
     createQueryBuilder: jest.fn(),
   };
@@ -313,6 +319,11 @@ describe('ExpensesService', () => {
 
       expect(result.name).toBe('Updated Office Rent');
       expect(mockExpenseRepository.save).toHaveBeenCalled();
+      expect(mockExpenseRepository.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          lock: { mode: 'pessimistic_write', tables: ['Expense'] },
+        }),
+      );
       expect(mockFinancialMovementsService.recordExpense).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ id: 'expense-uuid-1' }),
@@ -373,16 +384,31 @@ describe('ExpensesService', () => {
     it('marca el gasto como aprobado', async () => {
       const pending = { ...mockExpense, approved: false };
       mockExpenseRepository.findOne.mockResolvedValue(pending);
-      mockExpenseRepository.save.mockImplementation(
-        async (expense: Expense) => expense,
-      );
+      mockExpenseRepository.findOneOrFail.mockResolvedValue({
+        ...pending,
+        approved: true,
+      });
 
-      const result = await service.approve('expense-uuid-1');
+      const result = await service.approve(
+        'expense-uuid-1',
+        ACCOUNTING_USER,
+        ACCOUNTING_ADMIN_ABILITY,
+      );
 
       expect(result.approved).toBe(true);
-      expect(mockExpenseRepository.save).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'expense-uuid-1', approved: true }),
+      expect(mockExpenseRepository.update).toHaveBeenCalledWith(
+        { id: 'expense-uuid-1', tenantID: ACCOUNTING_USER.tenantId },
+        { approved: true },
       );
+      expect(mockExpenseRepository.findOne).toHaveBeenCalledWith({
+        where: { id: 'expense-uuid-1', tenantID: ACCOUNTING_USER.tenantId },
+        relations: ['store'],
+        lock: { mode: 'pessimistic_write', tables: ['Expense'] },
+      });
+      expect(mockExpenseRepository.save).not.toHaveBeenCalled();
+      expect(
+        mockFinancialMovementsService.recordExpense,
+      ).not.toHaveBeenCalled();
     });
 
     it('no falla si el gasto ya está aprobado', async () => {
@@ -391,18 +417,27 @@ describe('ExpensesService', () => {
         approved: true,
       });
 
-      const result = await service.approve('expense-uuid-1');
+      const result = await service.approve(
+        'expense-uuid-1',
+        ACCOUNTING_USER,
+        ACCOUNTING_ADMIN_ABILITY,
+      );
 
       expect(result.approved).toBe(true);
       expect(mockExpenseRepository.save).not.toHaveBeenCalled();
+      expect(mockExpenseRepository.update).not.toHaveBeenCalled();
     });
 
     it('lanza NotFoundException si el gasto no existe', async () => {
       mockExpenseRepository.findOne.mockResolvedValue(null);
 
-      await expect(service.approve('inexistente')).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        service.approve(
+          'inexistente',
+          ACCOUNTING_USER,
+          ACCOUNTING_ADMIN_ABILITY,
+        ),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 });
