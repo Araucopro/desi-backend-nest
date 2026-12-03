@@ -31,6 +31,7 @@ import { UserDiscountValidator } from './validators/user-discount.validator';
 import { PricingListQueryDto } from './dto/pricing-list.query.dto';
 import { TenantContextService } from '../multitenant/tenant-context.service';
 import { TransactionRunnerService } from '../common/services/transaction-runner.service';
+import { roundClpCash } from '../common/utils/money.util';
 import {
   applyBundle,
   applyBuyXGetY,
@@ -267,6 +268,14 @@ export class PricingService {
         );
       }
 
+      // Los montos que salen del carrito son CLP enteros (sin centavos),
+      // con la regla de caja: de 6 hacia arriba se redondea arriba y de 5
+      // hacia abajo se redondea abajo. El motor interno conserva centavos,
+      // pero si el total saliera con decimales (ej. segunda unidad al 70%:
+      // 42989 * 0.3 = 12896.7), el front cobraría 99886.7 mientras la venta
+      // se prepara con el total redondeado (99887) y el pago se rechaza
+      // por $0.3. Redondear cada línea aquí deja carrito, venta y pago con
+      // el mismo total.
       const items: CartPricingItem[] = lines.map((line) => ({
         storeProductID: line.storeProductID,
         variationID: line.variationID,
@@ -277,19 +286,17 @@ export class PricingService {
         baseUnitPrice: line.baseUnitPrice,
         unitCost: line.unitCost,
         basePrice: line.basePrice,
-        finalUnitPrice: this.toMoney(line.currentTotal / line.quantity),
-        lineTotal: line.currentTotal,
+        finalUnitPrice: roundClpCash(line.currentTotal / line.quantity),
+        lineTotal: roundClpCash(line.currentTotal),
         discountsApplied: line.discountsApplied,
         breakdown: line.breakdown,
       }));
 
-      const subtotal = this.toMoney(
+      const subtotal = roundClpCash(
         lines.reduce((acc, line) => acc + line.basePrice, 0),
       );
-      const total = this.toMoney(
-        lines.reduce((acc, line) => acc + line.currentTotal, 0),
-      );
-      const discount = this.toMoney(Math.max(subtotal - total, 0));
+      const total = items.reduce((acc, item) => acc + item.lineTotal, 0);
+      const discount = Math.max(subtotal - total, 0);
       const firstStore = lines[0]?.storeProduct.store;
 
       return {

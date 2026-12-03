@@ -449,6 +449,77 @@ describe('PricingService', () => {
     },
   );
 
+  it.each([
+    [86990, 42989, 99887, 12897],
+    [19989, 19989, 25986, 5997],
+    // 1005 al 70% en segunda unidad queda en 301.5: con la regla de caja
+    // (de 5 hacia abajo) queda en 301, no en 302.
+    [2000, 1005, 2301, 301],
+  ])(
+    'rounds second-unit percentage lines to whole CLP so cart and sale totals agree (prices %s + %s -> total %s)',
+    async (firstPrice, secondPrice, expectedTotal, expectedSecondLine) => {
+      const sp1 = storeProduct({
+        storeProductID: 'sp-1',
+        priceCost: 100,
+        priceList: firstPrice,
+      });
+      const sp2 = storeProduct({
+        storeProductID: 'sp-2',
+        priceCost: 100,
+        priceList: secondPrice,
+        variation: {
+          variationID: 'variation-2',
+          sku: 'SKU-2',
+          product: {
+            productID: 'product-2',
+            name: 'Producto B',
+          },
+        } as StoreProduct['variation'],
+      });
+      manager.findOne.mockResolvedValue(sp1);
+      manager.find.mockResolvedValue([sp1, sp2]);
+      offerService.getApplicableOffers.mockResolvedValue([
+        offer({
+          offerID: 'second-unit-70',
+          discountType: DiscountType.SECOND_UNIT_PERCENTAGE,
+          value: 70,
+        }),
+      ]);
+      offerService.getApplicableStoreProductIDs.mockResolvedValue(
+        new Set(['sp-1', 'sp-2']),
+      );
+
+      const result = await service.calculateCart({
+        storeID: 'store-1',
+        items: [
+          { storeProductID: 'sp-1', quantity: 1 },
+          { storeProductID: 'sp-2', quantity: 1 },
+        ],
+      });
+
+      // Sin redondeo la segunda unidad quedaba en 12896.7 / 5996.7 y el
+      // total del carrito (99886.7) no coincidía con el total redondeado
+      // de la venta (99887), por lo que el pago se rechazaba por $0.3.
+      // Con precios iguales la unidad con descuento puede ser cualquiera
+      // de las dos líneas (desempate por ID), así que se comparan ordenadas.
+      const lineTotals = result.items
+        .map((item) => item.lineTotal)
+        .sort((a, b) => a - b);
+      expect(lineTotals).toEqual(
+        [expectedSecondLine, firstPrice].sort((a, b) => a - b),
+      );
+      const discounted = result.items.find(
+        (item) => item.lineTotal === expectedSecondLine,
+      );
+      expect(discounted?.finalUnitPrice).toBe(expectedSecondLine);
+      expect(result.totals.total).toBe(expectedTotal);
+      expect(result.items.reduce((acc, item) => acc + item.lineTotal, 0)).toBe(
+        expectedTotal,
+      );
+      expect(Number.isInteger(result.totals.total)).toBe(true);
+    },
+  );
+
   it('preserves the single-unit catalog price and advertises the configured second-unit offer', async () => {
     const sp = storeProduct();
     const promo = offer({
