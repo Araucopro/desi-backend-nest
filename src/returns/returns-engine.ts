@@ -4,6 +4,7 @@ import { ReturnItemCondition } from './entities/return-item.entity';
 import { Sale, SaleType } from '../sales/entities/sale.entity';
 import {
   roundClp,
+  roundClpCash,
   splitIvaIncluded,
   TAX_RATE,
 } from '../common/utils/money.util';
@@ -133,7 +134,7 @@ export function calculateMonetaryCap(
     (acc, ret) => acc + Number(ret.total ?? 0),
     0,
   );
-  return Math.max(Number(sale.total) - used, 0);
+  return Math.max(roundClp(Number(sale.total)) - roundClp(used), 0);
 }
 
 function validateItemsBelongToSale(
@@ -163,6 +164,7 @@ function validateItemsBelongToSale(
 function buildPreparedItems(
   sale: Sale,
   requested: ReturnableItemInput[],
+  activeReturns: Return[],
 ): PreparedReturnItem[] {
   const saleItemById = new Map(
     (sale.items ?? []).map((item) => [item.saleItemID, item]),
@@ -170,6 +172,30 @@ function buildPreparedItems(
 
   return requested.map((item) => {
     const saleItem = saleItemById.get(item.saleItemID)!;
+    const previousItems = activeReturns.flatMap((ret) =>
+      (ret.items ?? []).filter(
+        (previous) => previous.saleItemID === item.saleItemID,
+      ),
+    );
+    const remainingQuantity =
+      saleItem.quantity -
+      previousItems.reduce((sum, previous) => sum + previous.quantity, 0);
+    const remainingAmount = Math.max(
+      roundClp(Number(saleItem.lineTotal)) -
+        roundClp(
+          previousItems.reduce(
+            (sum, previous) => sum + Number(previous.lineTotal),
+            0,
+          ),
+        ),
+      0,
+    );
+    // Repartir el saldo cobrado conserva los pesos residuales entre
+    // devoluciones parciales, incluso si el unitario guardado fue redondeado.
+    const lineTotal =
+      item.quantity === remainingQuantity
+        ? remainingAmount
+        : roundClpCash((remainingAmount * item.quantity) / remainingQuantity);
     return {
       saleItemID: saleItem.saleItemID,
       storeProductID: saleItem.storeProductID,
@@ -177,9 +203,9 @@ function buildPreparedItems(
       productName: saleItem.productName,
       sku: saleItem.sku,
       quantity: item.quantity,
-      unitPrice: Number(saleItem.unitPrice),
-      unitCost: Number(saleItem.unitCost),
-      lineTotal: roundClp(Number(saleItem.unitPrice) * item.quantity),
+      unitPrice: roundClpCash(lineTotal / item.quantity),
+      unitCost: roundClpCash(Number(saleItem.unitCost)),
+      lineTotal,
       condition: item.condition ?? ReturnItemCondition.SELLABLE,
     };
   });
@@ -215,7 +241,7 @@ export function validateReturnRequest(input: {
         'Una devolución de tipo DESCUENTO no incluye ítems físicos',
       );
     }
-    const amount = Number(input.discountAmount ?? 0);
+    const amount = roundClpCash(Number(input.discountAmount ?? 0));
     if (!Number.isFinite(amount) || amount <= 0) {
       throw new BadRequestException(
         'El monto del descuento es obligatorio y debe ser mayor que cero',
@@ -284,7 +310,25 @@ export function validateReturnRequest(input: {
     }
   }
 
-  preparedItems = buildPreparedItems(sale, requested);
+  preparedItems = buildPreparedItems(sale, requested, input.activeReturns);
+  const requestedTotal = preparedItems.reduce(
+    (acc, item) => acc + item.lineTotal,
+    0,
+  );
+  const cap = calculateMonetaryCap(sale, input.activeReturns);
+  if (requestedTotal > cap) {
+    // Un descuento posterior o datos históricos pueden dejar un saldo de
+    // venta menor al de sus líneas. Repartir ese saldo sin exceder el cobro.
+    let accumulated = 0;
+    let allocated = 0;
+    for (const item of preparedItems) {
+      accumulated += item.lineTotal;
+      const nextAllocated = roundClpCash((cap * accumulated) / requestedTotal);
+      item.lineTotal = nextAllocated - allocated;
+      item.unitPrice = roundClpCash(item.lineTotal / item.quantity);
+      allocated = nextAllocated;
+    }
+  }
   const total = roundClp(
     preparedItems.reduce((acc, item) => acc + item.lineTotal, 0),
   );

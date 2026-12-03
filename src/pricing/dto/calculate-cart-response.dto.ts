@@ -12,18 +12,21 @@ export class BreakdownEntryDto {
 
   @ApiProperty({
     description: 'Precio de la línea antes de esta etapa',
+    type: 'integer',
     example: 10000,
   })
   previousPrice!: number;
 
   @ApiProperty({
     description: 'Precio de la línea después de esta etapa',
+    type: 'integer',
     example: 9500,
   })
   newPrice!: number;
 
   @ApiProperty({
     description: 'Variación de precio en la etapa (puede ser negativa)',
+    type: 'integer',
     example: -500,
   })
   delta!: number;
@@ -59,12 +62,14 @@ export class AppliedDiscountDto {
 
   @ApiProperty({
     description: 'Precio de la línea antes del descuento',
+    type: 'integer',
     example: 10000,
   })
   previousPrice!: number;
 
   @ApiProperty({
     description: 'Precio de la línea después del descuento',
+    type: 'integer',
     example: 8000,
   })
   resultingPrice!: number;
@@ -169,27 +174,37 @@ export class CartPricingItemDto {
 
   @ApiProperty({
     description: 'Precio base por unidad (antes de ofertas)',
+    type: 'integer',
     example: 7990,
   })
   baseUnitPrice!: number;
 
-  @ApiProperty({ description: 'Costo unitario', example: 5000 })
+  @ApiProperty({
+    description: 'Costo unitario en CLP entero',
+    type: 'integer',
+    example: 5000,
+  })
   unitCost!: number;
 
   @ApiProperty({
     description: 'Precio base de la línea (cantidad × precio base)',
+    type: 'integer',
     example: 15980,
   })
   basePrice!: number;
 
   @ApiProperty({
-    description: 'Precio final por unidad tras descuentos',
+    description:
+      'Precio unitario referencial en CLP entero. Puede existir un residuo por promociones; usar lineTotal para cobros y devoluciones.',
+    type: 'integer',
     example: 7191,
   })
   finalUnitPrice!: number;
 
   @ApiProperty({
-    description: 'Total de la línea tras descuentos',
+    description:
+      'Importe de la línea en CLP entero, fuente del cobro. Los residuos se conservan al devolver unidades.',
+    type: 'integer',
     example: 14382,
   })
   lineTotal!: number;
@@ -210,18 +225,21 @@ export class CartPricingItemDto {
 export class CartTotalsDto {
   @ApiProperty({
     description: 'Subtotal del carrito (suma de precios base)',
+    type: 'integer',
     example: 23970,
   })
   subtotal!: number;
 
   @ApiProperty({
     description: 'Descuento total aplicado (subtotal - total, nunca negativo)',
+    type: 'integer',
     example: 2400,
   })
   discount!: number;
 
   @ApiProperty({
     description: 'Total final del carrito a cobrar',
+    type: 'integer',
     example: 21570,
   })
   total!: number;

@@ -73,7 +73,8 @@ export class CreateReturnDto {
   items?: CreateReturnItemDto[];
 
   @ApiPropertyOptional({
-    description: 'Monto del descuento posterior en CLP (solo DESCUENTO)',
+    description:
+      'Monto del descuento posterior en CLP (solo DESCUENTO). Se redondea a pesos enteros con la regla de caja: primer decimal 6 o más sube; 5 o menos baja.',
     example: 5000,
     minimum: 0.01,
   })

@@ -239,6 +239,10 @@ describe('ReturnsService', () => {
       ctx.saved.some((record) => (record as { returnID?: string }).returnID),
     ).toBe(true);
     expect(ctx.inventoryService.applyMovement).not.toHaveBeenCalled();
+    expect(ctx.manager.findOne).toHaveBeenCalledWith(Sale, {
+      where: { saleID: 'sale-1', storeID: 'store-1' },
+      lock: { mode: 'pessimistic_write' },
+    });
   });
 
   it('aprueba nota de venta sin DTE: reintegra stock y registra ledger negativo', async () => {
