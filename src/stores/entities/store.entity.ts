@@ -6,6 +6,8 @@ import {
   UpdateDateColumn,
   OneToMany,
 } from 'typeorm';
+import { ApiProperty } from '@nestjs/swagger';
+import { ColumnNumericTransformer } from '../../common/transformers/numeric.transformer';
 import { UserStore } from '../../relations/userstores/entities/userstore.entity';
 import { Expense } from '../../expenses/entities/expense.entity';
 import { StoreMonthlyTarget } from '../../store-monthly-targets/entities/store-monthly-target.entity';
@@ -131,6 +133,26 @@ export class Store {
     name: 'allowNegativeStock',
   })
   allowNegativeStock!: boolean;
+
+  /**
+   * Tasa PPM (%) guardada en configuración (sección "Mark-up, Impuestos
+   * & Reservas"). Sin valor guardado (null), el Pre-Balance usa el
+   * default 1,0%. Rango 0–10, paso 0,1. Se edita con PATCH /stores/:id.
+   */
+  @ApiProperty({
+    description:
+      'Tasa PPM (%) de la tienda para el Pre-Balance (default 1,0% si no hay una guardada)',
+    example: 1,
+    nullable: true,
+  })
+  @Column('decimal', {
+    precision: 5,
+    scale: 2,
+    nullable: true,
+    transformer: new ColumnNumericTransformer(),
+    name: 'ppmRate',
+  })
+  ppmRate!: number | null;
 
   @OneToMany('UserStore', 'store')
   userStores!: UserStore[];

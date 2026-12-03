@@ -17,6 +17,9 @@ import {
   DiarioMovimientoDto,
   DiarioResumenCategoriaDto,
 } from './dto/diario.dto';
+import { PreBalanceDatosDto, FixedAssetDto } from './dto/pre-balance-datos.dto';
+import { PreBalanceDto, PreBalancePpmTiendaDto } from './dto/pre-balance.dto';
+import { roundClpCash, TAX_RATE } from '../common/utils/money.util';
 import {
   buildTotals,
   CountTotalAggregate,
@@ -30,9 +33,11 @@ import {
   mergeSummary,
   serializeDocument,
   serializeSaleNote,
+  tasaPrimeraCategoria,
   toMoney,
   toNumber,
 } from './report-helpers';
+import { ExpenseType } from '../expenses/entities/expense.entity';
 import {
   DEFAULT_TIMEZONE,
   getStartOfDayInTimezone,
@@ -339,5 +344,261 @@ export function buildDiarioReport(input: {
     },
     pendientesAprobacion,
     movimientos,
+  };
+}
+
+export type PreBalanceEngineActivoFijo = {
+  id: string;
+  storeID: string;
+  descripcion: string;
+  valorOriginal: number;
+  depAnual: number;
+  vidaUtilMeses?: number | null;
+};
+
+export type PreBalanceEnginePpmTienda = {
+  storeId: string;
+  /** Tasa PPM guardada de la tienda (o DEFAULT_PPM_RATE si no hay una). */
+  ppmPorcentaje: number;
+  /** Ventas brutas del año de la tienda (neto, sin IVA). */
+  ventasBrutas: number;
+};
+
+/** Depreciación lineal con regla de caja (CLP enteros). */
+export function toFixedAssetDto(
+  asset: PreBalanceEngineActivoFijo,
+): FixedAssetDto {
+  const valorOriginal = roundClpCash(toNumber(asset.valorOriginal));
+  const depAnio = roundClpCash(
+    (valorOriginal * toNumber(asset.depAnual)) / 100,
+  );
+  return {
+    id: asset.id,
+    storeId: asset.storeID,
+    descripcion: asset.descripcion,
+    valorOriginal,
+    depAnual: toNumber(asset.depAnual),
+    depAnio,
+    valorLibro: Math.max(0, valorOriginal - depAnio),
+    vidaUtilMeses: asset.vidaUtilMeses ?? null,
+  };
+}
+
+/**
+ * Pre-Balance anual (maqueta view-prebalance, verificado contra
+ * index.html/app.js 2026-12-03). Todos los montos salen en CLP enteros
+ * (regla de caja roundClpCash, sin centavos).
+ *
+ * Tab 1 "Pre-Balance de Gestión" (2 columnas): el Capital Social se
+ * deriva (Activos − Pasivos − Utilidades), como en la maqueta, así que
+ * el Tab 1 siempre cuadra. Tab 2 "Balance de Trabajo Estimado"
+ * (5 columnas): las filas PÉRDIDA usan los 3 tipos de gasto que existen
+ * en el back (operacionales, administrativos, financieros) + Honorarios
+ * manual; el detalle de 11 filas de la maqueta requiere un subtipo de
+ * gasto que aún no existe en el back.
+ *
+ * PPM: tasa guardada por tienda (Store.ppmRate, editable en
+ * Configuración); si la tienda no tiene una guardada, DEFAULT_PPM_RATE.
+ * Las tasas 3% (Estado de Resultados) y 0,25% (Balance) de la maqueta
+ * son sobras y NO se usan (decisión de Miguel 2026-12-03).
+ */
+export function buildPreBalanceReport(input: {
+  anio: number;
+  storeId?: string;
+  incomeStatement: {
+    months: IncomeStatementMonthDto[];
+    totals: IncomeStatementTotalsDto;
+  };
+  inventario: number;
+  caja: number;
+  datos: PreBalanceDatosDto;
+  activosFijos: PreBalanceEngineActivoFijo[];
+  ppmPorTienda: PreBalanceEnginePpmTienda[];
+}): PreBalanceDto {
+  const { totals, months } = input.incomeStatement;
+  const datos = input.datos;
+  const round = roundClpCash;
+
+  const ventasBrutas = round(toNumber(totals.salesIncome));
+  const cmv = round(toNumber(totals.cogs));
+  const gastosRechazados = round(toNumber(totals.rejectedExpenses));
+
+  const gastoPorTipo = new Map<ExpenseType, number>();
+  for (const month of months) {
+    for (const detail of month.expenseDetail ?? []) {
+      gastoPorTipo.set(
+        detail.type,
+        (gastoPorTipo.get(detail.type) ?? 0) + toNumber(detail.accepted),
+      );
+    }
+  }
+  const gastosOperacionales = round(
+    gastoPorTipo.get(ExpenseType.OPERATIONAL) ?? 0,
+  );
+  const gastosAdministrativos = round(
+    gastoPorTipo.get(ExpenseType.ADMINISTRATIVE) ?? 0,
+  );
+  const gastosFinancieros = round(gastoPorTipo.get(ExpenseType.FINANCIAL) ?? 0);
+  const honorarios = round(toNumber(datos.honorariosAdicionales));
+
+  const perdidaRows = [
+    { concepto: 'Costo de ventas (CMV)', monto: cmv },
+    { concepto: 'Gastos operacionales', monto: gastosOperacionales },
+    { concepto: 'Gastos administrativos', monto: gastosAdministrativos },
+    { concepto: 'Gastos financieros', monto: gastosFinancieros },
+    { concepto: 'Honorarios', monto: honorarios },
+  ].filter((row) => row.monto > 0);
+  const totalPerdida = perdidaRows.reduce((acc, row) => acc + row.monto, 0);
+  const totalGanancia = ventasBrutas;
+  const utilidadEjercicio = totalGanancia - totalPerdida;
+
+  const ppmPorTienda: PreBalancePpmTiendaDto[] = input.ppmPorTienda.map(
+    (item) => ({
+      storeId: item.storeId,
+      ppmPorcentaje: item.ppmPorcentaje,
+      ventasBrutas: round(toNumber(item.ventasBrutas)),
+      ppmEstimado: round(
+        (toNumber(item.ventasBrutas) * item.ppmPorcentaje) / 100,
+      ),
+    }),
+  );
+  const ppmEstimado = ppmPorTienda.reduce(
+    (acc, item) => acc + item.ppmEstimado,
+    0,
+  );
+  const tasasPpm = [...new Set(ppmPorTienda.map((item) => item.ppmPorcentaje))];
+  const ppmPorcentaje = tasasPpm.length === 1 ? tasasPpm[0] : null;
+
+  const tasaPrimera = tasaPrimeraCategoria(input.anio);
+  const basePrimera = Math.max(0, round(toNumber(totals.net)));
+  const provisionPrimera = round((basePrimera * tasaPrimera) / 100);
+
+  const remanenteIva = round(
+    Math.max(
+      0,
+      toNumber(datos.remanenteIvaAnterior) +
+        toNumber(totals.creditTax) -
+        toNumber(totals.salesTax),
+    ),
+  );
+
+  const inventario = round(toNumber(input.inventario));
+  const caja = round(toNumber(input.caja));
+  const clientes = round(toNumber(datos.clientes));
+  const proveedores = round(toNumber(datos.proveedores));
+  const capitalSocialManual = round(toNumber(datos.capitalSocial));
+  const utilidadesAcumuladas = round(toNumber(datos.utilidadesAcumuladas));
+  const reservas = round(toNumber(datos.reservas));
+
+  const activosFijos: FixedAssetDto[] = input.activosFijos.map(toFixedAssetDto);
+  const totalActivosFijos = activosFijos.reduce(
+    (acc, asset) => acc + asset.valorLibro,
+    0,
+  );
+
+  // Tab 1 — Pre-Balance de Gestión (2 columnas).
+  const totalActivos = inventario + totalActivosFijos;
+  const totalPasivos = proveedores;
+  const utilidadesRetenidas = round(
+    toNumber(datos.utilidadesAcumuladas) + utilidadEjercicio,
+  );
+  const capitalSocialDerivado =
+    totalActivos - totalPasivos - utilidadesRetenidas - reservas;
+  const totalPatrimonio =
+    utilidadesRetenidas + reservas + capitalSocialDerivado;
+  const descuadreTab1 = totalActivos - (totalPasivos + totalPatrimonio);
+
+  // Tab 2 — Balance de Trabajo Estimado (5 columnas).
+  const activoRows = [
+    { concepto: 'Caja', monto: caja },
+    { concepto: 'Clientes', monto: clientes },
+    { concepto: 'Mercadería', monto: inventario },
+    { concepto: 'PPM estimado', monto: ppmEstimado },
+    { concepto: 'Remanente crédito fiscal IVA', monto: remanenteIva },
+    ...activosFijos.map((asset) => ({
+      concepto: asset.descripcion,
+      monto: asset.valorLibro,
+    })),
+  ];
+  const pasivoRows = [
+    { concepto: 'Proveedores', monto: proveedores },
+    { concepto: 'Créditos bancarios', monto: 0 },
+    { concepto: 'Obligaciones previsionales', monto: 0 },
+    { concepto: 'Capital Social', monto: capitalSocialManual },
+    { concepto: 'Utilidades acumuladas', monto: utilidadesAcumuladas },
+  ];
+  const totalActivo = activoRows.reduce((acc, row) => acc + row.monto, 0);
+  const totalPasivo = pasivoRows.reduce((acc, row) => acc + row.monto, 0);
+  const descuadreTab2 = totalActivo - totalPasivo;
+
+  return {
+    anio: input.anio,
+    storeId: input.storeId,
+    datos,
+    activosFijos,
+    tab1: {
+      activos: {
+        inventario,
+        otros: 0,
+        totalCorriente: inventario,
+        activosFijos: totalActivosFijos,
+        totalNoCorriente: totalActivosFijos,
+        intangibles: 0,
+        total: totalActivos,
+      },
+      pasivos: {
+        cuentasPorPagar: proveedores,
+        creditosCortoPlazo: 0,
+        totalCorriente: proveedores,
+        creditosLargoPlazo: 0,
+        totalNoCorriente: 0,
+        total: totalPasivos,
+      },
+      patrimonio: {
+        utilidadesRetenidas,
+        reservas,
+        capitalSocial: capitalSocialDerivado,
+        total: totalPatrimonio,
+      },
+      descuadre: descuadreTab1,
+      cuadrado: Math.abs(descuadreTab1) < 100,
+    },
+    tab2: {
+      activo: activoRows,
+      pasivo: pasivoRows,
+      perdida: perdidaRows,
+      ganancia: [{ concepto: 'Ventas (brutas)', monto: ventasBrutas }],
+      totales: {
+        activo: totalActivo,
+        pasivo: totalPasivo,
+        perdida: totalPerdida,
+        ganancia: totalGanancia,
+        utilidadEjercicio,
+        gastosRechazados,
+      },
+      sumasIguales: {
+        izquierda: totalActivo + totalPerdida,
+        derecha: totalPasivo + totalGanancia,
+      },
+      descuadre: descuadreTab2,
+      cuadrado: Math.abs(descuadreTab2) < 500,
+    },
+    fiscal: {
+      ppmPorcentaje,
+      ppmPorTienda,
+      ppmEstimado,
+      primeraCategoria: {
+        tasa: tasaPrimera,
+        base: basePrimera,
+        provision: provisionPrimera,
+      },
+      ivaPorcentaje: TAX_RATE * 100,
+    },
+    advertencias: [
+      'Los créditos bancarios están en $0: aún no existe la entidad de créditos en el back (llegará con Datos Bancarios).',
+      'Las obligaciones previsionales están en $0: la maqueta no tiene campo de entrada para este dato.',
+      'Las filas de pérdida usan los 3 tipos de gasto del back (operacionales, administrativos, financieros); el detalle de 11 filas de la maqueta requiere un subtipo de gasto que aún no existe.',
+      'Los intangibles están en $0: no se guardan en esta versión.',
+    ],
   };
 }
