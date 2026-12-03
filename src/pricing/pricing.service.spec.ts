@@ -16,6 +16,11 @@ import {
 } from './entities/special-offer.entity';
 import { StoreProduct } from '../relations/storeproduct/entities/storeproduct.entity';
 import { StoreType } from '../stores/entities/store.entity';
+import { Sale, SaleFmaPago, SaleType } from '../sales/entities/sale.entity';
+import { SaleItem } from '../sales/entities/sale-item.entity';
+import { buildPreparedSale } from '../sales/sales-engine';
+import { validateReturnRequest } from '../returns/returns-engine';
+import { ReturnType } from '../returns/entities/return.entity';
 
 describe('PricingService', () => {
   let service: PricingService;
@@ -356,6 +361,172 @@ describe('PricingService', () => {
     expect(result.get('sp-list-1')?.result?.discountApplied).toBe(true);
     expect(result.get('sp-list-2')?.result?.finalPrice).toBe(500);
     expect(result.get('sp-list-2')?.result?.discountApplied).toBe(false);
+  });
+
+  it.each([
+    [1005, 10, 904],
+    [42989, 70, 12897],
+    [1001, 10, 901],
+    [1005, 12.5, 879],
+  ])(
+    'uses the same whole-CLP price in catalog, cart and single pricing (%s at %s%%)',
+    async (priceList, percentage, expected) => {
+      const sp = storeProduct({ priceList });
+      mockSingleLineStoreProduct(sp);
+      const promo = offer({ value: percentage });
+      offerService.getApplicableOffers.mockResolvedValue([promo]);
+      offerService.getApplicableStoreProductIDs.mockResolvedValue(
+        new Set([sp.storeProductID]),
+      );
+      offerService.getApplicableOffersForItems.mockResolvedValue(
+        new Map([[sp.storeProductID, [promo]]]),
+      );
+
+      const catalog = await service.calculatePricesForProductList(
+        manager as never,
+        [
+          {
+            storeProduct: sp,
+            variation: sp.variation,
+            product: sp.variation.product,
+          },
+        ],
+      );
+      const single = await service.calculatePrice({
+        storeProductID: sp.storeProductID,
+      });
+      const cart = await service.calculateCart({
+        storeID: 'store-1',
+        items: [{ storeProductID: sp.storeProductID, quantity: 1 }],
+      });
+
+      expect(catalog.get(sp.storeProductID)?.result).toEqual({
+        ...single,
+        pricingContext: {
+          ...single.pricingContext,
+          pricingDate: expect.any(String),
+        },
+      });
+      expect(single.finalPrice).toBe(expected);
+      expect(cart.totals.total).toBe(expected);
+      expect(cart.items[0].finalUnitPrice).toBe(expected);
+      expect(single.discountDetails?.value).toBe(percentage);
+      expect(single.breakdown.at(-1)?.newPrice).toBe(expected);
+      expect(single.discountsApplied.at(-1)?.resultingPrice).toBe(expected);
+      for (const entry of single.breakdown) {
+        expect(Number.isInteger(entry.previousPrice)).toBe(true);
+        expect(Number.isInteger(entry.newPrice)).toBe(true);
+        expect(entry.delta).toBe(entry.newPrice - entry.previousPrice);
+      }
+    },
+  );
+
+  it('normalizes legacy base prices and costs before pricing in whole CLP', async () => {
+    const sp = storeProduct({ priceList: 1005.5, priceCost: 100.6 });
+    mockSingleLineStoreProduct(sp);
+    offerService.getApplicableOffers.mockResolvedValue([offer({ value: 10 })]);
+    offerService.getApplicableStoreProductIDs.mockResolvedValue(
+      new Set(['sp-1']),
+    );
+    const cart = await service.calculateCart({
+      storeID: 'store-1',
+      items: [{ storeProductID: 'sp-1', quantity: 1 }],
+    });
+
+    expect(cart.items[0]).toMatchObject({
+      baseUnitPrice: 1005,
+      unitCost: 101,
+      basePrice: 1005,
+      finalUnitPrice: 904,
+      lineTotal: 904,
+    });
+    expect(cart.totals).toEqual({ subtotal: 1005, discount: 101, total: 904 });
+    expect(cart.items[0].breakdown[0].details?.unitPrice).toBe(1005);
+  });
+
+  it.each([
+    [DiscountType.FIXED_AMOUNT, 10.5, 995],
+    [DiscountType.FIXED_PRICE, 904.5, 904],
+  ])(
+    'uses whole-CLP monetary offer values for %s',
+    async (discountType, value, expected) => {
+      mockSingleLineStoreProduct(storeProduct({ priceList: 1005 }));
+      offerService.getApplicableOffers.mockResolvedValue([
+        offer({ discountType, value }),
+      ]);
+      offerService.getApplicableStoreProductIDs.mockResolvedValue(
+        new Set(['sp-1']),
+      );
+      const result = await service.calculatePrice({ storeProductID: 'sp-1' });
+
+      expect(result.finalPrice).toBe(expected);
+      expect(Number.isInteger(result.discountDetails?.value)).toBe(true);
+      expect(Number.isInteger(result.breakdown.at(-1)?.details?.value)).toBe(
+        true,
+      );
+    },
+  );
+
+  it.each([
+    [1000, 3, DiscountType.BUY_X_GET_Y, 2000],
+    [1001, 2, DiscountType.SECOND_UNIT_PERCENTAGE, 1301],
+  ])(
+    'preserves the charged total through sale and full return (%s x %s, %s)',
+    async (priceList, quantity, discountType, expected) => {
+      mockSingleLineStoreProduct(storeProduct({ priceList }));
+      offerService.getApplicableOffers.mockResolvedValue([
+        offer({ discountType, value: 70, buyQuantity: 3, payQuantity: 2 }),
+      ]);
+      offerService.getApplicableStoreProductIDs.mockResolvedValue(
+        new Set(['sp-1']),
+      );
+      const items = [{ storeProductID: 'sp-1', quantity }];
+      const cart = await service.calculateCart({ storeID: 'store-1', items });
+      const prepared = buildPreparedSale(
+        {
+          saleType: SaleType.NOTA_VENTA,
+          fmaPago: SaleFmaPago.CONTADO,
+          items,
+        },
+        cart,
+      );
+      const original = Object.assign(new Sale(), prepared, {
+        storeID: 'store-1',
+        items: prepared.items.map((item) =>
+          Object.assign(new SaleItem(), item, { saleItemID: 'sale-item-1' }),
+        ),
+      });
+      const refund = validateReturnRequest({
+        sale: original,
+        storeID: original.storeID,
+        returnType: ReturnType.TOTAL,
+        items: [{ saleItemID: 'sale-item-1', quantity }],
+        activeReturns: [],
+      });
+
+      expect(cart.totals.total).toBe(expected);
+      expect(prepared.total).toBe(expected);
+      expect(refund.total).toBe(expected);
+      expect(Number.isInteger(prepared.items[0].unitPrice)).toBe(true);
+      expect(Number.isInteger(refund.items[0].unitPrice)).toBe(true);
+    },
+  );
+
+  it('validates margin against the rounded amount actually charged', async () => {
+    mockSingleLineStoreProduct(
+      storeProduct({ priceList: 124, priceCost: 101 }),
+    );
+    offerService.getApplicableOffers.mockResolvedValue([
+      offer({ value: 10.3 }),
+    ]);
+    offerService.getApplicableStoreProductIDs.mockResolvedValue(
+      new Set(['sp-1']),
+    );
+
+    // 124 al 10.3% queda en 111.23, pero caja cobra 111: bajo 101 * 1.1.
+    await expect(
+      service.calculatePrice({ storeProductID: 'sp-1' }),
+    ).rejects.toThrow(BadRequestException);
   });
 
   it('calculates cart totals applying offers by priority with rounding', async () => {

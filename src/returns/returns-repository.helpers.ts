@@ -21,6 +21,15 @@ export async function findSaleForReturn(
   saleID: string,
   storeID: string,
 ): Promise<Sale> {
+  // Serializar las reservas de saldo/cantidad para una misma venta.
+  // Las relaciones se cargan después para evitar locks sobre outer joins.
+  const locked = await manager.getRepository(Sale).findOne({
+    where: { saleID, storeID },
+    lock: { mode: 'pessimistic_write' },
+  });
+  if (!locked) {
+    throw new NotFoundException(`Venta con ID ${saleID} no encontrada`);
+  }
   const sale = await manager.getRepository(Sale).findOne({
     where: { saleID, store: { storeID } },
     relations: ['items', 'store', 'dteDocument'],

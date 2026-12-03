@@ -264,37 +264,12 @@ export class PricingService {
         if (line.marginExempt) continue;
         this.marginValidator.validate(
           line.unitCost,
-          line.currentTotal / line.quantity,
+          roundClpCash(line.currentTotal) / line.quantity,
         );
       }
 
-      // Los montos que salen del carrito son CLP enteros (sin centavos),
-      // con la regla de caja: de 6 hacia arriba se redondea arriba y de 5
-      // hacia abajo se redondea abajo. El motor interno conserva centavos,
-      // pero si el total saliera con decimales (ej. segunda unidad al 70%:
-      // 42989 * 0.3 = 12896.7), el front cobraría 99886.7 mientras la venta
-      // se prepara con el total redondeado (99887) y el pago se rechaza
-      // por $0.3. Redondear cada línea aquí deja carrito, venta y pago con
-      // el mismo total.
-      const items: CartPricingItem[] = lines.map((line) => ({
-        storeProductID: line.storeProductID,
-        variationID: line.variationID,
-        productID: line.productID,
-        productName: line.productName,
-        sku: line.sku,
-        quantity: line.quantity,
-        baseUnitPrice: line.baseUnitPrice,
-        unitCost: line.unitCost,
-        basePrice: line.basePrice,
-        finalUnitPrice: roundClpCash(line.currentTotal / line.quantity),
-        lineTotal: roundClpCash(line.currentTotal),
-        discountsApplied: line.discountsApplied,
-        breakdown: line.breakdown,
-      }));
-
-      const subtotal = roundClpCash(
-        lines.reduce((acc, line) => acc + line.basePrice, 0),
-      );
+      const items = lines.map((line) => this.toCartPricingItem(line));
+      const subtotal = items.reduce((acc, item) => acc + item.basePrice, 0);
       const total = items.reduce((acc, item) => acc + item.lineTotal, 0);
       const discount = Math.max(subtotal - total, 0);
       const firstStore = lines[0]?.storeProduct.store;
@@ -438,23 +413,24 @@ export class PricingService {
         if (!line.marginExempt) {
           this.marginValidator.validate(
             line.unitCost,
-            line.currentTotal / line.quantity,
+            roundClpCash(line.currentTotal) / line.quantity,
           );
         }
 
-        const automatic = line.discountsApplied.find(
+        const item = this.toCartPricingItem(line);
+        const automatic = item.discountsApplied.find(
           (discount) => discount.source === 'AUTO' && discount.applied,
         );
         outcomes.set(line.storeProductID, {
           promotions: availablePromotions(offers),
           result: {
-            basePrice: line.basePrice,
-            finalPrice: line.currentTotal,
-            breakdown: line.breakdown,
-            discountApplied: line.discountsApplied.some(
+            basePrice: item.basePrice,
+            finalPrice: item.lineTotal,
+            breakdown: item.breakdown,
+            discountApplied: item.discountsApplied.some(
               (discount) => discount.applied,
             ),
-            discountsApplied: line.discountsApplied,
+            discountsApplied: item.discountsApplied,
             discountDetails: automatic ?? null,
             pricingContext: {
               pricingDate: pricingDate.toISOString(),
@@ -541,7 +517,9 @@ export class PricingService {
           : undefined) ?? variation?.product;
       const quantity =
         groupedItems.get(storeProduct.storeProductID)?.quantity ?? 0;
-      const basePrice = this.toMoney(row.baseUnitPrice * quantity);
+      const baseUnitPrice = roundClpCash(row.baseUnitPrice);
+      const unitCost = roundClpCash(row.unitCost);
+      const basePrice = baseUnitPrice * quantity;
       const breakdown: BreakdownEntry[] = [
         {
           step: 'basePrice',
@@ -549,7 +527,7 @@ export class PricingService {
           newPrice: basePrice,
           delta: 0,
           scope: 'TOTAL',
-          details: { unitPrice: row.baseUnitPrice, quantity },
+          details: { unitPrice: baseUnitPrice, quantity },
         },
       ];
       return {
@@ -564,8 +542,8 @@ export class PricingService {
         brand: product?.brand ?? null,
         model: product?.name ?? null,
         quantity,
-        baseUnitPrice: row.baseUnitPrice,
-        unitCost: row.unitCost,
+        baseUnitPrice,
+        unitCost,
         basePrice,
         currentTotal: basePrice,
         discountsApplied: [],
@@ -574,6 +552,40 @@ export class PricingService {
         storeProduct,
       };
     });
+  }
+
+  private toCartPricingItem(line: MutableCartLine): CartPricingItem {
+    const lineTotal = roundClpCash(line.currentTotal);
+    return {
+      storeProductID: line.storeProductID,
+      variationID: line.variationID,
+      productID: line.productID,
+      productName: line.productName,
+      sku: line.sku,
+      quantity: line.quantity,
+      baseUnitPrice: line.baseUnitPrice,
+      unitCost: line.unitCost,
+      basePrice: line.basePrice,
+      // El unitario es referencial: promociones como 3x2 pueden dejar un
+      // residuo entero. Cobros y devoluciones deben usar lineTotal.
+      finalUnitPrice: roundClpCash(lineTotal / line.quantity),
+      lineTotal,
+      discountsApplied: line.discountsApplied.map((discount) => ({
+        ...discount,
+        previousPrice: roundClpCash(discount.previousPrice),
+        resultingPrice: roundClpCash(discount.resultingPrice),
+      })),
+      breakdown: line.breakdown.map((entry) => {
+        const previousPrice = roundClpCash(entry.previousPrice);
+        const newPrice = roundClpCash(entry.newPrice);
+        return {
+          ...entry,
+          previousPrice,
+          newPrice,
+          delta: newPrice - previousPrice,
+        };
+      }),
+    };
   }
 
   private toOfferCartItem(line: MutableCartLine): OfferCartItem {
@@ -634,9 +646,5 @@ export class PricingService {
         'manualDiscount must be a number between 0 and 100',
       );
     }
-  }
-
-  private toMoney(value: number): number {
-    return Math.round((value + Number.EPSILON) * 100) / 100;
   }
 }

@@ -6,6 +6,7 @@ import {
   SpecialOffer,
 } from './entities/special-offer.entity';
 import { AppliedDiscount, BreakdownEntry } from './dto/pricing.dto';
+import { roundClpCash } from '../common/utils/money.util';
 
 export type MutableCartLine = {
   storeProductID: string;
@@ -34,6 +35,12 @@ function toMoney(value: number): number {
 }
 
 export function applyStandardOffer(line: MutableCartLine, offer: SpecialOffer) {
+  if (
+    offer.discountType === DiscountType.FIXED_AMOUNT ||
+    offer.discountType === DiscountType.FIXED_PRICE
+  ) {
+    offer = { ...offer, value: roundClpCash(offer.value) };
+  }
   const scope: DiscountScope = offer.scope ?? DiscountScope.UNIT;
   const currentUnitPrice = line.currentTotal / line.quantity;
   const previousPrice = line.currentTotal;
