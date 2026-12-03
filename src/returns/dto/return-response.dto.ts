@@ -33,7 +33,9 @@ export class ReturnItemDto {
   quantity!: number;
 
   @ApiProperty({
-    description: 'Precio unitario original en CLP',
+    description:
+      'Precio unitario referencial en CLP entero. Usar lineTotal como importe del reembolso, incluidos sus residuos de redondeo.',
+    type: 'integer',
     example: 1190,
   })
   unitPrice!: number;
@@ -41,7 +43,11 @@ export class ReturnItemDto {
   @ApiProperty({ description: 'Costo unitario original en CLP', example: 400 })
   unitCost!: number;
 
-  @ApiProperty({ description: 'Total de la línea en CLP', example: 1190 })
+  @ApiProperty({
+    description: 'Importe de la línea a devolver en CLP entero',
+    type: 'integer',
+    example: 1190,
+  })
   lineTotal!: number;
 
   @ApiProperty({

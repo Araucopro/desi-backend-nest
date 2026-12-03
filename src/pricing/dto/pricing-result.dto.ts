@@ -39,13 +39,15 @@ export class PricingContextDto {
 
 export class PricingResultDto {
   @ApiProperty({
-    description: 'Precio base por unidad antes de descuentos',
+    description: 'Precio base total en CLP entero para la cantidad solicitada',
+    type: 'integer',
     example: 10000,
   })
   basePrice!: number;
 
   @ApiProperty({
-    description: 'Precio final por unidad tras descuentos',
+    description: 'Precio final total en CLP entero para la cantidad solicitada',
+    type: 'integer',
     example: 8000,
   })
   finalPrice!: number;

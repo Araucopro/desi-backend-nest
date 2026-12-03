@@ -173,8 +173,10 @@ describe('returns-engine', () => {
 
   it('redondea lineTotal a CLP entero aunque el precio unitario tenga centavos', () => {
     const centsSale = sale();
-    (centsSale.items as any)[0].unitPrice = 1190.6;
-    (centsSale.items as any)[0].lineTotal = 1190.6;
+    centsSale.items[0].quantity = 1;
+    centsSale.items[0].unitPrice = 1190.6;
+    centsSale.items[0].lineTotal = 1190.6;
+    centsSale.total = 1191;
 
     const prepared = validateReturnRequest({
       sale: centsSale,
@@ -189,6 +191,156 @@ describe('returns-engine', () => {
     expect(prepared.items[0].lineTotal).toBe(
       Math.round(Number(prepared.total)),
     );
+  });
+
+  it.each([
+    [3, 667, 2000],
+    [2, 651, 1301],
+    [2, 650, 1301],
+  ])(
+    'devuelve exactamente lo cobrado por %s unidades con unitario referencial %s',
+    (quantity, unitPrice, lineTotal) => {
+      const original = sale({ total: lineTotal });
+      Object.assign(original.items[0], { quantity, unitPrice, lineTotal });
+      const prepared = validateReturnRequest({
+        sale: original,
+        storeID: original.storeID,
+        returnType: ReturnType.TOTAL,
+        items: [{ saleItemID: 'sale-item-1', quantity }],
+        activeReturns: [],
+      });
+
+      expect(prepared.total).toBe(lineTotal);
+      expect(prepared.items[0].lineTotal).toBe(lineTotal);
+      expect(Number.isInteger(prepared.items[0].unitPrice)).toBe(true);
+      expect(prepared.netTotal + prepared.taxTotal).toBe(lineTotal);
+    },
+  );
+
+  it('conserva el residuo al devolver un 3x2 en tres devoluciones parciales', () => {
+    const original = sale({ total: 2000 });
+    Object.assign(original.items[0], {
+      quantity: 3,
+      unitPrice: 667,
+      lineTotal: 2000,
+    });
+    const activeReturns: Return[] = [];
+    const totals: number[] = [];
+    for (let index = 0; index < 3; index++) {
+      const prepared = validateReturnRequest({
+        sale: original,
+        storeID: original.storeID,
+        returnType: index === 2 ? ReturnType.TOTAL : ReturnType.PARCIAL,
+        items: [{ saleItemID: 'sale-item-1', quantity: 1 }],
+        activeReturns,
+      });
+      totals.push(prepared.total);
+      activeReturns.push(
+        ret({
+          total: prepared.total,
+          items: [{ ...ret().items[0], ...prepared.items[0] }],
+        }),
+      );
+    }
+
+    expect(totals).toEqual([667, 666, 667]);
+    expect(totals.reduce((sum, total) => sum + total, 0)).toBe(original.total);
+    expect(calculateMonetaryCap(original, activeReturns)).toBe(0);
+  });
+
+  it('limita el reembolso físico al saldo después de un descuento posterior', () => {
+    const original = sale();
+    const prepared = validateReturnRequest({
+      sale: original,
+      storeID: original.storeID,
+      returnType: ReturnType.TOTAL,
+      items: [{ saleItemID: 'sale-item-1', quantity: 2 }],
+      activeReturns: [
+        ret({ returnType: ReturnType.DESCUENTO, total: 501, items: [] }),
+      ],
+    });
+
+    expect(prepared.total).toBe(1879);
+    expect(prepared.items[0].lineTotal).toBe(1879);
+    expect(Number.isInteger(prepared.items[0].unitPrice)).toBe(true);
+  });
+
+  it('descuenta los pesos efectivamente reembolsados por devoluciones anteriores', () => {
+    const original = sale({ total: 2000 });
+    Object.assign(original.items[0], {
+      quantity: 3,
+      unitPrice: 667,
+      lineTotal: 2000,
+    });
+    const previous = ret({
+      total: 1334,
+      items: [
+        { ...ret().items[0], quantity: 2, unitPrice: 667, lineTotal: 1334 },
+      ],
+    });
+    const prepared = validateReturnRequest({
+      sale: original,
+      storeID: original.storeID,
+      returnType: ReturnType.TOTAL,
+      items: [{ saleItemID: 'sale-item-1', quantity: 1 }],
+      activeReturns: [previous],
+    });
+
+    expect(prepared.total).toBe(666);
+    expect(prepared.total + previous.total).toBe(original.total);
+  });
+
+  it.each([
+    [595.5, 595],
+    [595.6, 596],
+  ])(
+    'redondea un descuento posterior de %s a %s CLP',
+    (discountAmount, expected) => {
+      const prepared = validateReturnRequest({
+        sale: sale(),
+        storeID: 'store-1',
+        returnType: ReturnType.DESCUENTO,
+        discountAmount,
+        reason: 'Descuento posterior',
+        activeReturns: [],
+      });
+
+      expect(prepared.total).toBe(expected);
+      expect(prepared.discountAmount).toBe(expected);
+      expect(prepared.netTotal + prepared.taxTotal).toBe(expected);
+    },
+  );
+
+  it('limita varias líneas al saldo de la venta conservando la suma entera', () => {
+    const original = sale({ total: 2000 });
+    original.items = [
+      { ...original.items[0], quantity: 1, unitPrice: 1001, lineTotal: 1001 },
+      {
+        ...original.items[0],
+        saleItemID: 'sale-item-2',
+        quantity: 1,
+        unitPrice: 1000,
+        lineTotal: 1000,
+      },
+    ];
+    const prepared = validateReturnRequest({
+      sale: original,
+      storeID: original.storeID,
+      returnType: ReturnType.TOTAL,
+      items: original.items.map((item) => ({
+        saleItemID: item.saleItemID,
+        quantity: item.quantity,
+      })),
+      activeReturns: [],
+    });
+
+    expect(prepared.total).toBe(2000);
+    expect(prepared.items.reduce((sum, item) => sum + item.lineTotal, 0)).toBe(
+      2000,
+    );
+    expect(
+      prepared.items.every((item) => Number.isInteger(item.lineTotal)),
+    ).toBe(true);
   });
 
   it('propaga condition por defecto SELLABLE y acepta DEFECTIVE explícito', () => {
