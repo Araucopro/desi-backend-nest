@@ -23,6 +23,8 @@ import {
 
 export type FinancialMovementRow = {
   month: string | number;
+  /** Solo lo devuelve aggregateYearMovements (para el PPM por tienda). */
+  storeID?: string;
   category: FinancialMovementCategory;
   direction: FinancialMovementDirection;
   taxCredit: boolean;
@@ -90,6 +92,24 @@ export function toNumber(value: string | number | null | undefined): number {
 
 export function toMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+/**
+ * Tasa PPM por defecto (1,0%) cuando la tienda no tiene una guardada en
+ * configuración (Store.ppmRate). La tasa guardada siempre manda; este valor
+ * es solo el respaldo, no una tasa fija del reporte.
+ */
+export const DEFAULT_PPM_RATE = 1;
+
+/**
+ * Tasa de provisión del Impuesto de Primera Categoría, Pro Pyme General
+ * (14D), según el calendario de la Ley Nº 21.755: 12,5% 2025–2027,
+ * 15% 2028, 25% 2029 en adelante.
+ */
+export function tasaPrimeraCategoria(anio: number): number {
+  if (anio <= 2027) return 12.5;
+  if (anio === 2028) return 15;
+  return 25;
 }
 
 export function getYearBounds(
