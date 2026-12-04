@@ -21,7 +21,9 @@ function movementRow(overrides: Record<string, unknown>): FinancialMovementRow {
   } as FinancialMovementRow;
 }
 
-function datos(overrides: Partial<PreBalanceDatosDto> = {}): PreBalanceDatosDto {
+function datos(
+  overrides: Partial<PreBalanceDatosDto> = {},
+): PreBalanceDatosDto {
   return {
     anio: 2026,
     storeId: null,
@@ -167,6 +169,40 @@ describe('buildPreBalanceReport', () => {
       },
     ]);
     expect(result.advertencias.length).toBeGreaterThan(0);
+  });
+
+  it('conserva el reverso del costo de una venta de un a?o anterior', () => {
+    const statement = buildIncomeStatementReport(
+      [
+        movementRow({
+          month: '1',
+          category: FinancialMovementCategory.VENTA,
+          total: '-1000',
+          taxTotal: '-190',
+        }),
+        movementRow({
+          month: '1',
+          category: FinancialMovementCategory.COSTO_VENTA,
+          total: '-600',
+        }),
+      ],
+      2027,
+    );
+    const report = buildPreBalanceReport({
+      anio: 2027,
+      incomeStatement: statement,
+      inventario: 0,
+      caja: 0,
+      datos: datos({ anio: 2027 }),
+      activosFijos: [],
+      ppmPorTienda: [],
+    });
+    expect(report.tab2.perdida).toEqual([
+      { concepto: 'Costo de ventas (CMV)', monto: -600 },
+    ]);
+    expect(report.tab2.totales.utilidadEjercicio).toBe(-400);
+    expect(report.tab2.totales.utilidadEjercicio).toBe(statement.totals.net);
+    expect(report.tab1.patrimonio.utilidadesRetenidas).toBe(-400);
   });
 
   it('usa la tasa PPM guardada por tienda y marca null si difieren', () => {

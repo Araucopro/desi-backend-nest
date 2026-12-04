@@ -468,14 +468,16 @@ export class ReportsService {
 
   /**
    * Datos del período efectivos: la fila de la tienda pedida, si existe;
-   * si no, la fila del tenant (storeID nulo); si tampoco existe, los
+   * si no, la fila del tenant solo para usuarios con alcance global;
+   * si tampoco existe una fila accesible, los
    * valores por defecto de la maqueta con guardado: false.
    */
   private async resolveDatosPreBalance(
     manager: EntityManager,
     tenantID: string,
     anio: number,
-    storeId?: string,
+    storeId: string | undefined,
+    allowTenantFallback: boolean,
   ): Promise<PreBalanceDatosDto> {
     const repo = manager.getRepository(PreBalanceData);
     let row: PreBalanceData | null = null;
@@ -484,7 +486,7 @@ export class ReportsService {
         where: { tenantID, anio, storeID: storeId },
       });
     }
-    if (!row) {
+    if (!row && allowTenantFallback) {
       row = await repo.findOne({
         where: { tenantID, anio, storeID: IsNull() },
       });
@@ -511,6 +513,9 @@ export class ReportsService {
     user: JwtPayload | MasterJwtPayload,
     ability: TenantAbility,
   ): Promise<PreBalanceDto> {
+    if (!filter.storeId && !ability.can('stores:bypass-scope')) {
+      throw new ForbiddenException('Debes indicar una tienda autorizada');
+    }
     const tenantID = accountingTenantID(user, this.tenantContext);
     return this.runInTransaction(async (manager) => {
       const storeIDs = await accountingStoreIDs(
@@ -550,6 +555,7 @@ export class ReportsService {
         tenantID,
         filter.anio,
         filter.storeId,
+        ability.can('stores:bypass-scope'),
       );
 
       const assetRepo = manager.getRepository(FixedAsset);
@@ -603,6 +609,9 @@ export class ReportsService {
     user: JwtPayload | MasterJwtPayload,
     ability: TenantAbility,
   ): Promise<PreBalanceDatosDto> {
+    if (!filter.storeId && !ability.can('stores:bypass-scope')) {
+      throw new ForbiddenException('Debes indicar una tienda autorizada');
+    }
     const tenantID = accountingTenantID(user, this.tenantContext);
     return this.runInTransaction(async (manager) => {
       await accountingStoreIDs(
@@ -617,6 +626,7 @@ export class ReportsService {
         tenantID,
         filter.anio,
         filter.storeId,
+        ability.can('stores:bypass-scope'),
       );
     });
   }

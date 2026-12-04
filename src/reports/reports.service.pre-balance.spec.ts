@@ -1,5 +1,6 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ReportsService } from './reports.service';
+import { EntityManager } from 'typeorm';
 import {
   ACCOUNTING_ADMIN_ABILITY,
   ACCOUNTING_STORE_ABILITY,
@@ -70,12 +71,10 @@ function createFindRepoMock(rows: Array<Record<string, unknown>> = []) {
     find: jest.fn().mockResolvedValue(rows),
     findOne: jest.fn().mockResolvedValue(null),
     create: jest.fn((values: Record<string, unknown>) => ({ ...values })),
-    save: jest.fn(
-      async (values: Record<string, unknown>) => ({
-        id: 'generated-id',
-        ...values,
-      }),
-    ),
+    save: jest.fn(async (values: Record<string, unknown>) => ({
+      id: 'generated-id',
+      ...values,
+    })),
     remove: jest.fn().mockResolvedValue(undefined),
   };
 }
@@ -88,6 +87,7 @@ function buildService(deps: {
   datosRow?: Record<string, unknown> | null;
   activos?: Array<Record<string, unknown>>;
   activoRow?: Record<string, unknown> | null;
+  assignedStoreIDs?: string[];
 }) {
   const movementsRepo = createMovementRepoMock(deps.movements ?? []);
   const storeProductRepo = createInventoryRepoMock(deps.inventory ?? []);
@@ -102,13 +102,40 @@ function buildService(deps: {
     .fn()
     .mockResolvedValue(deps.activoRow ?? null) as never;
 
+  const assignmentQuery = {
+    select: jest.fn().mockReturnThis(),
+    where: jest.fn().mockReturnThis(),
+    andWhere: jest.fn().mockReturnThis(),
+    getRawMany: jest
+      .fn()
+      .mockResolvedValue(
+        (deps.assignedStoreIDs ?? []).map((storeID) => ({ storeID })),
+      ),
+  };
+  const repositories: Record<string, unknown> = {
+    FinancialMovement: movementsRepo,
+    StoreProduct: storeProductRepo,
+    CashRegisterSession: cashSessionRepo,
+    Store: storeRepo,
+    PreBalanceData: datosRepo,
+    FixedAsset: activosRepo,
+    UserStore: { createQueryBuilder: () => assignmentQuery },
+  };
+  const manager = {
+    getRepository: (target: { name: string }) => repositories[target.name],
+  } as unknown as EntityManager;
+  const transactionRunner = {
+    run: (callback: (manager: EntityManager) => Promise<unknown>) =>
+      callback(manager),
+  };
+
   const service = new ReportsService(
     createFindRepoMock() as never,
     movementsRepo as never,
     createFindRepoMock() as never,
     createFindRepoMock() as never,
     undefined,
-    undefined,
+    transactionRunner as never,
     datosRepo as never,
     activosRepo as never,
     storeRepo as never,
@@ -254,10 +281,9 @@ describe('ReportsService Pre-Balance', () => {
       );
 
       const qb = movementsRepo.createQueryBuilder.mock.results[0].value;
-      expect(qb.where).toHaveBeenCalledWith(
-        'movement.tenantID = :tenantID',
-        { tenantID: ACCOUNTING_USER.tenantId },
-      );
+      expect(qb.where).toHaveBeenCalledWith('movement.tenantID = :tenantID', {
+        tenantID: ACCOUNTING_USER.tenantId,
+      });
       const whereCall = qb.andWhere.mock.calls[0];
       expect(String(whereCall[1].start)).toContain('2026-01-01');
       expect(String(whereCall[1].end)).toContain('2027-01-01');
@@ -328,6 +354,121 @@ describe('ReportsService Pre-Balance', () => {
           ACCOUNTING_STORE_ABILITY,
         ),
       ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+  });
+
+  describe('alcance de los datos del per?odo', () => {
+    it.each([[], ['store-1']])(
+      'rechaza consultas globales sin bypass incluso con tiendas asignadas: %j',
+      async (...assignedStoreIDs: string[]) => {
+        const { service, datosRepo, movementsRepo } = buildService({
+          assignedStoreIDs,
+        });
+        await expect(
+          service.getDatosPreBalance(
+            { anio: 2026 },
+            ACCOUNTING_USER,
+            ACCOUNTING_STORE_ABILITY,
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        await expect(
+          service.getPreBalance(
+            { anio: 2026 },
+            ACCOUNTING_USER,
+            ACCOUNTING_STORE_ABILITY,
+          ),
+        ).rejects.toBeInstanceOf(ForbiddenException);
+        expect(datosRepo.findOne).not.toHaveBeenCalled();
+        expect(movementsRepo.createQueryBuilder).not.toHaveBeenCalled();
+      },
+    );
+
+    it('no consulta datos globales al faltar la fila de una tienda autorizada', async () => {
+      const { service, datosRepo } = buildService({
+        assignedStoreIDs: ['store-1'],
+      });
+      datosRepo.findOne.mockResolvedValueOnce(null).mockResolvedValue({
+        anio: 2026,
+        storeID: null,
+        capitalSocial: 90000000,
+        clientes: 15000000,
+      } as never);
+      const result = await service.getDatosPreBalance(
+        { anio: 2026, storeId: 'store-1' },
+        ACCOUNTING_USER,
+        ACCOUNTING_STORE_ABILITY,
+      );
+      expect(result).toMatchObject({
+        storeId: 'store-1',
+        guardado: false,
+        clientes: 0,
+      });
+      expect(datosRepo.findOne).toHaveBeenCalledTimes(1);
+      expect(datosRepo.findOne).toHaveBeenCalledWith({
+        where: {
+          tenantID: ACCOUNTING_USER.tenantId,
+          anio: 2026,
+          storeID: 'store-1',
+        },
+      });
+    });
+
+    it('no usa datos globales en el reporte de una tienda con alcance limitado', async () => {
+      const { service, datosRepo } = buildService({
+        assignedStoreIDs: ['store-1'],
+      });
+      const result = await service.getPreBalance(
+        { anio: 2026, storeId: 'store-1' },
+        ACCOUNTING_USER,
+        ACCOUNTING_STORE_ABILITY,
+      );
+      expect(result.datos).toMatchObject({
+        storeId: 'store-1',
+        guardado: false,
+      });
+      expect(datosRepo.findOne).toHaveBeenCalledTimes(1);
+    });
+
+    it('rechaza una tienda que no est? asignada', async () => {
+      const { service, datosRepo } = buildService({
+        assignedStoreIDs: ['store-1'],
+      });
+      await expect(
+        service.getDatosPreBalance(
+          { anio: 2026, storeId: 'store-2' },
+          ACCOUNTING_USER,
+          ACCOUNTING_STORE_ABILITY,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        service.getPreBalance(
+          { anio: 2026, storeId: 'store-2' },
+          ACCOUNTING_USER,
+          ACCOUNTING_STORE_ABILITY,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(datosRepo.findOne).not.toHaveBeenCalled();
+    });
+
+    it('conserva el respaldo del tenant para administradores con alcance global', async () => {
+      const { service, datosRepo } = buildService({});
+      datosRepo.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        anio: 2026,
+        storeID: null,
+        capitalSocial: 90000000,
+        clientes: 15000000,
+      } as never);
+      const result = await service.getDatosPreBalance(
+        { anio: 2026, storeId: 'store-1' },
+        ACCOUNTING_USER,
+        ACCOUNTING_ADMIN_ABILITY,
+      );
+      expect(result).toMatchObject({
+        storeId: null,
+        guardado: true,
+        clientes: 15000000,
+      });
+      expect(datosRepo.findOne).toHaveBeenCalledTimes(2);
     });
   });
 

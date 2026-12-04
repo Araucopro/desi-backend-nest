@@ -16,7 +16,8 @@ export class PreBalanceQueryDto {
   @IsOptional()
   @IsUUID()
   @ApiPropertyOptional({
-    description: 'ID de la tienda para filtrar el Pre-Balance',
+    description:
+      'ID de la tienda para filtrar el Pre-Balance. Obligatorio sin permiso stores:bypass-scope; los datos globales del tenant solo son accesibles con ese permiso.',
     example: '550e8400-e29b-41d4-a716-446655440000',
   })
   storeId?: string;

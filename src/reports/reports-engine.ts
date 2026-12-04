@@ -447,7 +447,7 @@ export function buildPreBalanceReport(input: {
     { concepto: 'Gastos administrativos', monto: gastosAdministrativos },
     { concepto: 'Gastos financieros', monto: gastosFinancieros },
     { concepto: 'Honorarios', monto: honorarios },
-  ].filter((row) => row.monto > 0);
+  ].filter((row) => row.monto !== 0);
   const totalPerdida = perdidaRows.reduce((acc, row) => acc + row.monto, 0);
   const totalGanancia = ventasBrutas;
   const utilidadEjercicio = totalGanancia - totalPerdida;

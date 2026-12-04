@@ -212,7 +212,7 @@ export class PreBalanceTab2Dto {
   @ApiProperty({
     type: [PreBalanceFilaDto],
     description:
-      'Filas RESULTADO PÉRDIDA: CMV, gastos operacionales, gastos administrativos, gastos financieros y Honorarios (manual). Solo las filas > 0, como en la maqueta.',
+      'Filas RESULTADO PÉRDIDA: CMV, gastos operacionales, gastos administrativos, gastos financieros y Honorarios (manual). Se omiten las filas en cero; los reversos conservan su signo negativo.',
   })
   perdida!: PreBalanceFilaDto[];
 
