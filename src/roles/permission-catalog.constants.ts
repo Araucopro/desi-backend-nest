@@ -23,6 +23,21 @@ export const PERMISSION_CATALOG: readonly PermissionCatalogEntry[] = [
     description: 'Ver el diario contable de las tiendas autorizadas',
   },
   {
+    key: 'reports:prebalance:read',
+    subject: 'PreBalance',
+    action: 'read',
+    supportsOwnScope: false,
+    description: 'Ver el Pre-Balance anual de las tiendas autorizadas',
+  },
+  {
+    key: 'reports:prebalance:write',
+    subject: 'PreBalance',
+    action: 'write',
+    supportsOwnScope: false,
+    description:
+      'Guardar datos del período y activos fijos del Pre-Balance de las tiendas autorizadas',
+  },
+  {
     key: 'expenses:approve',
     subject: 'Expense',
     action: 'approve',

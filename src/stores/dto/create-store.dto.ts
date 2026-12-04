@@ -6,6 +6,9 @@ import {
   IsEmail,
   IsEnum,
   IsBoolean,
+  IsNumber,
+  Min,
+  Max,
   MaxLength,
   IsUrl,
 } from 'class-validator';
@@ -126,6 +129,19 @@ export class CreateStoreDto {
   @IsOptional()
   @IsBoolean()
   readonly allowNegativeStock?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Tasa PPM (%) de la tienda para el Pre-Balance (sección "Mark-up, Impuestos & Reservas"). Sin valor guardado, el Pre-Balance usa el default 1,0%.',
+    example: 1,
+    minimum: 0,
+    maximum: 10,
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(10)
+  readonly ppmRate?: number;
 
   @ApiPropertyOptional({
     description: 'Giro comercial de la tienda para emisión de DTE',
