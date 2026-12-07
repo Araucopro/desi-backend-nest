@@ -13,6 +13,7 @@ import {
   IsUrl,
 } from 'class-validator';
 import { StoreType } from '../entities/store.entity';
+import { MarkupMayoristaPreset, TaxRegime } from '../store-pricing-tax-config';
 
 export class CreateStoreDto {
   @ApiProperty({
@@ -132,16 +133,95 @@ export class CreateStoreDto {
 
   @ApiPropertyOptional({
     description:
-      'Tasa PPM (%) de la tienda para el Pre-Balance (sección "Mark-up, Impuestos & Reservas"). Sin valor guardado, el Pre-Balance usa el default 1,0%.',
+      'Tasa PPM (%) de la tienda para el Pre-Balance (sección "Mark-up, Impuestos & Reservas"). Sin valor guardado (null), el Pre-Balance usa el default 1,0%.',
     example: 1,
     minimum: 0,
     maximum: 10,
+    nullable: true,
   })
   @IsOptional()
   @IsNumber()
   @Min(0)
   @Max(10)
-  readonly ppmRate?: number;
+  readonly ppmRate?: number | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Mark-up general del negocio (factor sobre costo neto; Precio Plaza = Costo Neto × factor, con IVA). Sin valor guardado (null) rige el default 2,2.',
+    example: 2.2,
+    minimum: 1,
+    maximum: 20,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(1)
+  @Max(20)
+  readonly markupGeneral?: number | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Piso del mark-up mayorista (acepta < 1 para liquidar stock). Sin valor guardado (null) rige el default 1,2. Debe ser menor o igual que markupMayoristaMax efectivo.',
+    example: 1.2,
+    minimum: 0.1,
+    maximum: 9.999,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0.1)
+  @Max(9.999)
+  readonly markupMayoristaMin?: number | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Techo del mark-up mayorista. Sin valor guardado (null) rige el default 1,999. Debe ser mayor o igual que markupMayoristaMin efectivo.',
+    example: 1.999,
+    minimum: 0.1,
+    maximum: 9.999,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0.1)
+  @Max(9.999)
+  readonly markupMayoristaMax?: number | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Preset de rubro del mark-up mayorista. Sin valor guardado (null) rige supermercado.',
+    enum: MarkupMayoristaPreset,
+    example: MarkupMayoristaPreset.SUPERMERCADO,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsEnum(MarkupMayoristaPreset)
+  readonly markupMayoristaPreset?: MarkupMayoristaPreset | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Régimen tributario para la provisión de Primera Categoría. Sin valor guardado (null) rige pro_pyme_general.',
+    enum: TaxRegime,
+    example: TaxRegime.PRO_PYME_GENERAL,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsEnum(TaxRegime)
+  readonly taxRegime?: TaxRegime | null;
+
+  @ApiPropertyOptional({
+    description:
+      'Override de la tasa de Primera Categoría (%) indicado por el contador. Null (o ausente al crear) = tasa sugerida por régimen/calendario: Pro Pyme General 12,5% 2025–2027, 15% 2028, 25% 2029+; Semi Integrado 27%; Pro Pyme Transparente 0%. Enviar null en un PATCH vuelve a la sugerida.',
+    example: 12.5,
+    minimum: 0,
+    maximum: 40,
+    nullable: true,
+  })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(40)
+  readonly primeraCategoriaRate?: number | null;
 
   @ApiPropertyOptional({
     description: 'Giro comercial de la tienda para emisión de DTE',

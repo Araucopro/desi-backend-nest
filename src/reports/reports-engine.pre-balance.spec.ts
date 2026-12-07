@@ -115,6 +115,7 @@ describe('buildPreBalanceReport', () => {
       tasa: 12.5,
       base: 300000,
       provision: 37500,
+      porTienda: [],
     });
     expect(result.fiscal.ivaPorcentaje).toBe(19);
     // Remanente IVA: máx(0, 10000 + 19000 − 190000) = 0.
@@ -254,6 +255,81 @@ describe('buildPreBalanceReport', () => {
       buildPreBalanceReport({ ...base, anio: 2029 }).fiscal.primeraCategoria
         .tasa,
     ).toBe(25);
+  });
+
+  it('usa la tasa de Primera Categoría de configuración por tienda (Semi 27%, Transparente 0%, override)', () => {
+    const base = {
+      anio: 2026,
+      incomeStatement: incomeStatement2026(),
+      inventario: 0,
+      caja: 0,
+      datos: datos(),
+      activosFijos: [],
+      ppmPorTienda: [],
+    };
+    // Semi Integrado: 27% sobre la utilidad neta de la tienda.
+    expect(
+      buildPreBalanceReport({
+        ...base,
+        primeraCategoriaPorTienda: [
+          { storeId: 'store-1', tasa: 27, base: 300000 },
+        ],
+      }).fiscal.primeraCategoria,
+    ).toEqual({
+      tasa: 27,
+      base: 300000,
+      provision: 81000,
+      porTienda: [
+        { storeId: 'store-1', tasa: 27, base: 300000, provision: 81000 },
+      ],
+    });
+    // Pro Pyme Transparente: provisión $0 a nivel empresa.
+    expect(
+      buildPreBalanceReport({
+        ...base,
+        primeraCategoriaPorTienda: [
+          { storeId: 'store-1', tasa: 0, base: 300000 },
+        ],
+      }).fiscal.primeraCategoria.provision,
+    ).toBe(0);
+    // Override del contador: manda la tasa guardada.
+    expect(
+      buildPreBalanceReport({
+        ...base,
+        primeraCategoriaPorTienda: [
+          { storeId: 'store-1', tasa: 10, base: 300000 },
+        ],
+      }).fiscal.primeraCategoria,
+    ).toMatchObject({ tasa: 10, provision: 30000 });
+    // Pérdida: base 0, sin provisión.
+    expect(
+      buildPreBalanceReport({
+        ...base,
+        primeraCategoriaPorTienda: [
+          { storeId: 'store-1', tasa: 27, base: -50000 },
+        ],
+      }).fiscal.primeraCategoria,
+    ).toMatchObject({ base: 0, provision: 0 });
+  });
+
+  it('con varias tiendas de tasas distintas marca tasa null y suma provisiones', () => {
+    const result = buildPreBalanceReport({
+      anio: 2026,
+      incomeStatement: incomeStatement2026(),
+      inventario: 0,
+      caja: 0,
+      datos: datos(),
+      activosFijos: [],
+      ppmPorTienda: [],
+      primeraCategoriaPorTienda: [
+        { storeId: 'store-1', tasa: 12.5, base: 300000 },
+        { storeId: 'store-2', tasa: 27, base: 100000 },
+      ],
+    });
+    expect(result.fiscal.primeraCategoria.tasa).toBeNull();
+    expect(result.fiscal.primeraCategoria.base).toBe(400000);
+    expect(result.fiscal.primeraCategoria.provision).toBe(37500 + 27000);
+    expect(result.fiscal.primeraCategoria.porTienda).toHaveLength(2);
   });
 
   it('devuelve ceros y el Tab 1 cuadrado en un año sin movimientos', () => {

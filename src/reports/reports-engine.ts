@@ -18,7 +18,11 @@ import {
   DiarioResumenCategoriaDto,
 } from './dto/diario.dto';
 import { PreBalanceDatosDto, FixedAssetDto } from './dto/pre-balance-datos.dto';
-import { PreBalanceDto, PreBalancePpmTiendaDto } from './dto/pre-balance.dto';
+import {
+  PreBalanceDto,
+  PreBalancePpmTiendaDto,
+  PreBalancePrimeraCategoriaTiendaDto,
+} from './dto/pre-balance.dto';
 import { roundClpCash, TAX_RATE } from '../common/utils/money.util';
 import {
   buildTotals,
@@ -364,6 +368,17 @@ export type PreBalanceEnginePpmTienda = {
   ventasBrutas: number;
 };
 
+export type PreBalanceEnginePrimeraCategoriaTienda = {
+  storeId: string;
+  /**
+   * Tasa de Primera Categoría efectiva de la tienda (override guardado o
+   * sugerida por régimen/calendario; ver store-pricing-tax-config.ts).
+   */
+  tasa: number;
+  /** Utilidad neta del año de la tienda (puede ser negativa). */
+  base: number;
+};
+
 /** Depreciación lineal con regla de caja (CLP enteros). */
 export function toFixedAssetDto(
   asset: PreBalanceEngineActivoFijo,
@@ -401,6 +416,11 @@ export function toFixedAssetDto(
  * Configuración); si la tienda no tiene una guardada, DEFAULT_PPM_RATE.
  * Las tasas 3% (Estado de Resultados) y 0,25% (Balance) de la maqueta
  * son sobras y NO se usan (decisión de Miguel 2026-12-03).
+ *
+ * Primera Categoría: tasa efectiva por tienda desde Configuración
+ * (override guardado manda; si no, sugerida por régimen/calendario).
+ * Sin detalle por tienda se cae al calendario Pro Pyme sobre la utilidad
+ * total, como antes de existir la configuración.
  */
 export function buildPreBalanceReport(input: {
   anio: number;
@@ -414,6 +434,7 @@ export function buildPreBalanceReport(input: {
   datos: PreBalanceDatosDto;
   activosFijos: PreBalanceEngineActivoFijo[];
   ppmPorTienda: PreBalanceEnginePpmTienda[];
+  primeraCategoriaPorTienda?: PreBalanceEnginePrimeraCategoriaTienda[];
 }): PreBalanceDto {
   const { totals, months } = input.incomeStatement;
   const datos = input.datos;
@@ -469,9 +490,32 @@ export function buildPreBalanceReport(input: {
   const tasasPpm = [...new Set(ppmPorTienda.map((item) => item.ppmPorcentaje))];
   const ppmPorcentaje = tasasPpm.length === 1 ? tasasPpm[0] : null;
 
-  const tasaPrimera = tasaPrimeraCategoria(input.anio);
-  const basePrimera = Math.max(0, round(toNumber(totals.net)));
-  const provisionPrimera = round((basePrimera * tasaPrimera) / 100);
+  const primeraPorTienda: PreBalancePrimeraCategoriaTiendaDto[] = (
+    input.primeraCategoriaPorTienda ?? []
+  ).map((item) => {
+    const base = Math.max(0, round(toNumber(item.base)));
+    return {
+      storeId: item.storeId,
+      tasa: item.tasa,
+      base,
+      provision: round((base * item.tasa) / 100),
+    };
+  });
+  const basePrimera =
+    primeraPorTienda.length > 0
+      ? primeraPorTienda.reduce((acc, item) => acc + item.base, 0)
+      : Math.max(0, round(toNumber(totals.net)));
+  const provisionPrimera =
+    primeraPorTienda.length > 0
+      ? primeraPorTienda.reduce((acc, item) => acc + item.provision, 0)
+      : round((basePrimera * tasaPrimeraCategoria(input.anio)) / 100);
+  const tasasPrimera = [...new Set(primeraPorTienda.map((item) => item.tasa))];
+  const tasaPrimera: number | null =
+    primeraPorTienda.length === 0
+      ? tasaPrimeraCategoria(input.anio)
+      : tasasPrimera.length === 1
+        ? tasasPrimera[0]
+        : null;
 
   const remanenteIva = round(
     Math.max(
@@ -591,6 +635,7 @@ export function buildPreBalanceReport(input: {
         tasa: tasaPrimera,
         base: basePrimera,
         provision: provisionPrimera,
+        porTienda: primeraPorTienda,
       },
       ivaPorcentaje: TAX_RATE * 100,
     },
