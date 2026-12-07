@@ -95,22 +95,13 @@ export function toMoney(value: number): number {
 }
 
 /**
- * Tasa PPM por defecto (1,0%) cuando la tienda no tiene una guardada en
- * configuración (Store.ppmRate). La tasa guardada siempre manda; este valor
- * es solo el respaldo, no una tasa fija del reporte.
+ * Defaults fiscales de la tienda (PPM 1,0% y calendario de Primera
+ * Categoría Pro Pyme): viven en store-pricing-tax-config.ts, la única
+ * fuente de verdad de la sección "Mark-up, Impuestos & Reservas". Se
+ * re-exportan acá por compatibilidad con los imports existentes.
  */
-export const DEFAULT_PPM_RATE = 1;
-
-/**
- * Tasa de provisión del Impuesto de Primera Categoría, Pro Pyme General
- * (14D), según el calendario de la Ley Nº 21.755: 12,5% 2025–2027,
- * 15% 2028, 25% 2029 en adelante.
- */
-export function tasaPrimeraCategoria(anio: number): number {
-  if (anio <= 2027) return 12.5;
-  if (anio === 2028) return 15;
-  return 25;
-}
+export { DEFAULT_PPM_RATE } from '../stores/store-pricing-tax-config';
+export { tasaPrimeraCategoriaProPyme as tasaPrimeraCategoria } from '../stores/store-pricing-tax-config';
 
 export function getYearBounds(
   year: number,

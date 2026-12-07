@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   InternalServerErrorException,
@@ -15,6 +16,10 @@ import { UserStore } from '../relations/userstores/entities/userstore.entity';
 import { TenantContextService } from '../multitenant/tenant-context.service';
 import { Tenant } from '../multitenant/entities/tenant.entity';
 import { EncryptionService } from '../common/services/encryption.service';
+import {
+  resolveStorePricingTaxConfig,
+  StorePricingTaxConfigInput,
+} from './store-pricing-tax-config';
 
 @Injectable()
 export class StoresService {
@@ -26,7 +31,26 @@ export class StoresService {
     @Optional() private readonly configService?: ConfigService,
   ) {}
 
+  /**
+   * El piso mayorista efectivo no puede superar al techo efectivo. Se
+   * valida contra los valores que quedarían guardados (dto, existentes o
+   * defaults si son null), porque un PATCH parcial puede mover solo uno
+   * de los dos lados.
+   */
+  private assertMarkupMayoristaRange(input: StorePricingTaxConfigInput): void {
+    const config = resolveStorePricingTaxConfig(
+      input,
+      new Date().getFullYear(),
+    );
+    if (config.markupMayoristaMin > config.markupMayoristaMax) {
+      throw new BadRequestException(
+        `El piso del mark-up mayorista (${config.markupMayoristaMin}) no puede ser mayor que el techo (${config.markupMayoristaMax})`,
+      );
+    }
+  }
+
   async create(dto: CreateStoreDto): Promise<Store> {
+    this.assertMarkupMayoristaRange(dto);
     if (!this.tenantContext)
       return this.storeRepo.save(this.storeRepo.create(dto));
     return this.tenantContext.transaction(async (manager) => {
@@ -106,6 +130,18 @@ export class StoresService {
 
   async update(id: string, dto: UpdateStoreDto): Promise<Store> {
     const store = await this.findOne(id);
+    // PATCH parcial: el lado no enviado conserva el valor guardado (o el
+    // default si es null); el lado enviado en null vuelve al default.
+    this.assertMarkupMayoristaRange({
+      markupMayoristaMin:
+        dto.markupMayoristaMin !== undefined
+          ? dto.markupMayoristaMin
+          : store.markupMayoristaMin,
+      markupMayoristaMax:
+        dto.markupMayoristaMax !== undefined
+          ? dto.markupMayoristaMax
+          : store.markupMayoristaMax,
+    });
     Object.assign(store, dto);
     return this.tenantContext
       ? this.tenantContext.transaction((manager) =>

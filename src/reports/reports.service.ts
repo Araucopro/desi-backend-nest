@@ -25,6 +25,7 @@ import { CashRegister } from '../cash-registers/entities/cash-register.entity';
 import { CashRegisterSession } from '../cash-registers/entities/cash-register-session.entity';
 import { StoreProduct } from '../relations/storeproduct/entities/storeproduct.entity';
 import { Store } from '../stores/entities/store.entity';
+import { resolveStorePricingTaxConfig } from '../stores/store-pricing-tax-config';
 import { IncomeStatementQueryDto } from './dto/income-statement-query.dto';
 import { IncomeStatementDto } from './dto/income-statement.dto';
 import { ReportsSaleFilterDto } from './dto/report-salesFilter.dto';
@@ -56,7 +57,6 @@ import {
   accountingTenantID,
 } from '../common/helpers/accounting-access.helper';
 import {
-  DEFAULT_PPM_RATE,
   getMonthBounds,
   getYearBounds,
   normalizeDates,
@@ -587,8 +587,21 @@ export class ReportsService {
         : stores;
       const ppmPorTienda = storesInScope.map((store) => ({
         storeId: store.storeID,
-        ppmPorcentaje: toNumber(store.ppmRate ?? DEFAULT_PPM_RATE),
+        ppmPorcentaje: resolveStorePricingTaxConfig(store, filter.anio).ppmRate,
         ventasBrutas: ventasPorTienda.get(store.storeID) ?? 0,
+      }));
+
+      // Primera Categoría por tienda: tasa efectiva de configuración
+      // (override guardado manda; si no, sugerida por régimen/calendario)
+      // sobre la utilidad neta de cada tienda.
+      const primeraCategoriaPorTienda = storesInScope.map((store) => ({
+        storeId: store.storeID,
+        tasa: resolveStorePricingTaxConfig(store, filter.anio)
+          .primeraCategoriaRate,
+        base: buildIncomeStatementReport(
+          rows.filter((row) => row.storeID === store.storeID),
+          filter.anio,
+        ).totals.net,
       }));
 
       return buildPreBalanceReport({
@@ -600,6 +613,7 @@ export class ReportsService {
         datos,
         activosFijos: assets,
         ppmPorTienda,
+        primeraCategoriaPorTienda,
       });
     });
   }

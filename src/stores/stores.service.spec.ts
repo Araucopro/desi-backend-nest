@@ -4,6 +4,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { Store, StoreType } from './entities/store.entity';
 import { Repository } from 'typeorm';
 import {
+  BadRequestException,
   InternalServerErrorException,
   NotFoundException,
 } from '@nestjs/common';
@@ -94,6 +95,71 @@ describe('StoresService', () => {
       expect(mockStoreRepository.create).toHaveBeenCalledWith(createDto);
       expect(mockStoreRepository.save).toHaveBeenCalled();
       expect(result.storeID).toBe('new-uuid');
+    });
+  });
+
+  describe('mark-up mayorista (piso ≤ techo)', () => {
+    const createDto = {
+      name: 'New Store',
+      email: 'new@store.com',
+      location: 'Valparaíso',
+      rut: '98765432-1',
+      address: 'Calle Nueva 456',
+      phone: '+56987654321',
+      city: 'Valparaíso',
+      type: StoreType.CONSIGNMENT,
+    };
+
+    it('rechaza crear con piso mayor que techo', async () => {
+      await expect(
+        service.create({
+          ...createDto,
+          markupMayoristaMin: 2,
+          markupMayoristaMax: 1.5,
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockStoreRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('rechaza crear solo con piso sobre el techo default (1,999)', async () => {
+      await expect(
+        service.create({ ...createDto, markupMayoristaMin: 2.5 }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('rechaza un PATCH parcial que deja el piso sobre el techo guardado', async () => {
+      mockStoreRepository.findOne.mockResolvedValue({
+        ...mockStore,
+        markupMayoristaMin: 1.2,
+        markupMayoristaMax: 1.999,
+      });
+      await expect(
+        service.update('store-uuid-1', { markupMayoristaMin: 2.5 }),
+      ).rejects.toThrow(BadRequestException);
+      expect(mockStoreRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('rechaza un PATCH parcial que deja el techo bajo el piso default', async () => {
+      mockStoreRepository.findOne.mockResolvedValue({
+        ...mockStore,
+        markupMayoristaMin: null,
+        markupMayoristaMax: null,
+      });
+      await expect(
+        service.update('store-uuid-1', { markupMayoristaMax: 1 }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('acepta volver a la tasa sugerida con primeraCategoriaRate null', async () => {
+      mockStoreRepository.findOne.mockResolvedValue({
+        ...mockStore,
+        primeraCategoriaRate: 10,
+      });
+      mockStoreRepository.save.mockImplementation((s) => Promise.resolve(s));
+      const result = await service.update('store-uuid-1', {
+        primeraCategoriaRate: null,
+      });
+      expect(result.primeraCategoriaRate).toBeNull();
     });
   });
 

@@ -252,6 +252,38 @@ describe('ReportsService Pre-Balance', () => {
       expect(result.fiscal.ppmEstimado).toBe(10000);
     });
 
+    it.each([
+      // [config guardada, tasa esperada, provisión sobre utilidad 400000]
+      [{}, 12.5, 50000],
+      [{ taxRegime: 'pro_pyme_general' }, 12.5, 50000],
+      [{ taxRegime: 'semi_integrado' }, 27, 108000],
+      [{ taxRegime: 'pro_pyme_transparente' }, 0, 0],
+      [{ taxRegime: 'semi_integrado', primeraCategoriaRate: 10 }, 10, 40000],
+      [{ primeraCategoriaRate: 0 }, 0, 0],
+    ])(
+      'Primera Categoría según configuración de la tienda: %o → %s%%',
+      async (config, tasa, provision) => {
+        const { service } = buildService({
+          movements: SALES_2026,
+          stores: [{ storeID: 'store-1', ppmRate: null, ...config }],
+        });
+
+        const result = await service.getPreBalance(
+          { anio: 2026, storeId: 'store-1' },
+          ACCOUNTING_USER,
+          ACCOUNTING_ADMIN_ABILITY,
+        );
+
+        expect(result.fiscal.primeraCategoria).toEqual({
+          tasa,
+          base: 400000,
+          provision,
+          porTienda: [{ storeId: 'store-1', tasa, base: 400000, provision }],
+        });
+        expect(result.fiscal.ivaPorcentaje).toBe(19);
+      },
+    );
+
     it('devuelve los datos por defecto cuando no hay fila guardada', async () => {
       const { service } = buildService({ movements: [] });
 

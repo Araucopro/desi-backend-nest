@@ -272,26 +272,62 @@ export class PreBalancePpmTiendaDto {
   ppmEstimado!: number;
 }
 
-export class PreBalancePrimeraCategoriaDto {
+export class PreBalancePrimeraCategoriaTiendaDto {
+  @ApiProperty({
+    description: 'ID de la tienda',
+    example: '550e8400-e29b-41d4-a716-446655440000',
+  })
+  storeId!: string;
+
   @ApiProperty({
     description:
-      'Tasa de Primera Categoría Pro Pyme General (14D) según el año: 12,5% 2025–2027, 15% 2028, 25% 2029+ (Ley 21.755)',
+      'Tasa de Primera Categoría efectiva de la tienda: el override guardado en configuración si existe; si no, la sugerida por régimen (Pro Pyme General según calendario 12,5% 2025–2027, 15% 2028, 25% 2029+; Semi Integrado 27%; Pro Pyme Transparente 0%)',
     example: 12.5,
   })
   tasa!: number;
 
   @ApiProperty({
     description:
-      'Base: utilidad neta del ejercicio (si hay pérdida, la base es 0)',
+      'Base de la tienda: utilidad neta del ejercicio (si hay pérdida, la base es 0)',
     example: 8000000,
   })
   base!: number;
 
   @ApiProperty({
-    description: 'Provisión = base × tasa',
+    description: 'Provisión de la tienda = base × tasa',
     example: 1000000,
   })
   provision!: number;
+}
+
+export class PreBalancePrimeraCategoriaDto {
+  @ApiProperty({
+    description:
+      'Tasa de Primera Categoría aplicada cuando hay una sola tienda en el alcance (o todas comparten tasa); null si hay varias tiendas con tasas distintas (ver porTienda). Sin override guardado: Pro Pyme General según calendario (12,5% 2025–2027, 15% 2028, 25% 2029+, Ley 21.755), Semi Integrado 27%, Pro Pyme Transparente 0%.',
+    example: 12.5,
+    nullable: true,
+  })
+  tasa!: number | null;
+
+  @ApiProperty({
+    description:
+      'Base: utilidad neta del ejercicio (si hay pérdida, la base es 0; con varias tiendas, suma de bases por tienda)',
+    example: 8000000,
+  })
+  base!: number;
+
+  @ApiProperty({
+    description: 'Provisión total = suma de provisiones por tienda',
+    example: 1000000,
+  })
+  provision!: number;
+
+  @ApiProperty({
+    type: [PreBalancePrimeraCategoriaTiendaDto],
+    description:
+      'Provisión de Primera Categoría por tienda, con su tasa efectiva guardada en configuración.',
+  })
+  porTienda!: PreBalancePrimeraCategoriaTiendaDto[];
 }
 
 export class PreBalanceFiscalDto {
