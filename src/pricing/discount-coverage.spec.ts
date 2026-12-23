@@ -170,6 +170,7 @@ function scenario(
     offers,
     input,
     manager,
+    storeProducts,
     context,
     repository,
     storeRepository,
@@ -179,6 +180,65 @@ function scenario(
 }
 
 describe('discount coverage with the real offer and pricing services', () => {
+  it.each([
+    { target: OfferTargetScope.BRAND, expected: [500, 1000, 500] },
+    { target: OfferTargetScope.PRODUCT, expected: [500, 1000, 500] },
+    { target: OfferTargetScope.CATEGORY, expected: [500, 1000, 500] },
+    { target: OfferTargetScope.MODEL, expected: [500, 2000, 500] },
+  ])(
+    'matches the online cart for $target offers when catalog rows omit the inverse variation relation',
+    async ({ target, expected }) => {
+      const test = scenario(target, OfferSalesChannel.ONLINE);
+      test.offer.discountType = DiscountType.PERCENTAGE;
+      test.offer.value = 50;
+      test.offer.salesChannels = [OfferSalesChannel.ONLINE];
+      test.offer.model = 'Producto 0';
+
+      // The inventory query loads product -> variation -> storeProduct.
+      // TypeORM does not populate storeProduct.variation in that direction.
+      const targets = test.storeProducts.map(
+        ({ variation, ...storeProduct }) => ({
+          product: variation.product,
+          variation,
+          storeProduct: storeProduct as StoreProduct,
+        }),
+      );
+      const catalog = await test.pricing.calculatePricesForProductList(
+        test.manager as unknown as EntityManager,
+        targets,
+      );
+      const cart = await test.pricing.calculateCart(test.input);
+
+      expect(cart.items.map((item) => item.lineTotal)).toEqual(expected);
+      expect(
+        targets.map(
+          ({ storeProduct }) =>
+            catalog.get(storeProduct.storeProductID)?.result?.finalPrice,
+        ),
+      ).toEqual(expected);
+      for (const { product, variation, storeProduct } of targets) {
+        const outcome = catalog.get(storeProduct.storeProductID);
+        expect(outcome?.result?.pricingContext).toMatchObject({
+          productID: product.productID,
+          variationID: variation.variationID,
+        });
+        const discounted = cart.items
+          .find((item) => item.storeProductID === storeProduct.storeProductID)
+          ?.discountsApplied.some((discount) => discount.applied);
+        expect(outcome?.promotions).toEqual(
+          discounted
+            ? [
+                expect.objectContaining({
+                  label: '50% de descuento',
+                  offerID: test.offer.offerID,
+                }),
+              ]
+            : [],
+        );
+      }
+    },
+  );
+
   it.each([
     OfferTargetScope.CATEGORY,
     OfferTargetScope.BRAND,

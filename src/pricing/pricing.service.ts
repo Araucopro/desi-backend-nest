@@ -350,8 +350,10 @@ export class PricingService {
     if (targets.length === 0) return outcomes;
 
     const pricingDate = new Date();
-    const productByVariationID = new Map(
-      targets.map(({ variation, product }) => [variation.variationID, product]),
+    // Inventory loads the variation and product through their parent relations.
+    // The inverse StoreProduct.variation relation is not necessarily hydrated.
+    const targetsByStoreProductID = new Map(
+      targets.map((target) => [target.storeProduct.storeProductID, target]),
     );
     const storeProducts = targets.map((target) => target.storeProduct);
     const groupedItems = this.groupCartItems(
@@ -364,7 +366,7 @@ export class PricingService {
       manager,
       storeProducts,
       groupedItems,
-      productByVariationID,
+      targetsByStoreProductID,
     );
 
     const offerContexts: OfferCartContext[] = [];
@@ -459,12 +461,16 @@ export class PricingService {
       string,
       { quantity: number; baseUnitPrice?: number; priceCost?: number }
     >,
-    productByVariationID?: ReadonlyMap<string, Product>,
+    targetsByStoreProductID?: ReadonlyMap<string, ProductListPricingTarget>,
   ): Promise<MutableCartLine[]> {
     const baseRows = storeProducts.map((storeProduct) => {
       const override = groupedItems.get(storeProduct.storeProductID);
+      const target = targetsByStoreProductID?.get(storeProduct.storeProductID);
+      const variation = target?.variation ?? storeProduct.variation;
       return {
         storeProduct,
+        variation,
+        product: target?.product ?? variation?.product,
         baseUnitPrice:
           override?.baseUnitPrice !== undefined
             ? override.baseUnitPrice
@@ -482,7 +488,7 @@ export class PricingService {
     if (needsFallback.length) {
       const variationIDs = Array.from(
         new Set(
-          needsFallback.map((row) => row.storeProduct.variation?.variationID),
+          needsFallback.map((row) => row.variation?.variationID),
         ).values(),
       ).filter((id): id is string => Boolean(id));
       if (variationIDs.length) {
@@ -494,9 +500,7 @@ export class PricingService {
           centralRows.map((row) => [row.variation?.variationID, row]),
         );
         for (const row of baseRows) {
-          const central = centralByVariation.get(
-            row.storeProduct.variation?.variationID,
-          );
+          const central = centralByVariation.get(row.variation?.variationID);
           if (!central) continue;
           if (row.baseUnitPrice <= 0 && typeof central.priceList === 'number') {
             row.baseUnitPrice = central.priceList;
@@ -509,12 +513,7 @@ export class PricingService {
     }
 
     return baseRows.map((row) => {
-      const storeProduct = row.storeProduct;
-      const variation = storeProduct.variation;
-      const product =
-        (variation?.variationID
-          ? productByVariationID?.get(variation.variationID)
-          : undefined) ?? variation?.product;
+      const { storeProduct, variation, product } = row;
       const quantity =
         groupedItems.get(storeProduct.storeProductID)?.quantity ?? 0;
       const baseUnitPrice = roundClpCash(row.baseUnitPrice);
@@ -534,10 +533,10 @@ export class PricingService {
         storeProductID: storeProduct.storeProductID,
         storeID: storeProduct.store?.storeID,
         storeType: storeProduct.store?.type,
-        variationID: storeProduct.variation?.variationID,
+        variationID: variation?.variationID,
         productID: product?.productID,
-        productName: product?.name ?? storeProduct.variation?.sku,
-        sku: storeProduct.variation?.sku,
+        productName: product?.name ?? variation?.sku,
+        sku: variation?.sku,
         categoryID: product?.category?.categoryID ?? product?.categoryID,
         brand: product?.brand ?? null,
         model: product?.name ?? null,

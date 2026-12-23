@@ -131,6 +131,6 @@ export async function findCentralStoreProductsForVariations(
       store: { isCentralStore: true },
       variation: { variationID: In(variationIDs) },
     },
-    relations: ['store'],
+    relations: ['store', 'variation'],
   });
 }

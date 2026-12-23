@@ -196,7 +196,7 @@ describe('pricing-repository.helpers', () => {
           store: { isCentralStore: true },
           variation: { variationID: expect.anything() },
         },
-        relations: ['store'],
+        relations: ['store', 'variation'],
       }),
     );
   });
