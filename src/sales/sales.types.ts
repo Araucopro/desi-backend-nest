@@ -1,3 +1,4 @@
+import type { CommerceOrder } from '../commerce/entities/commerce-order.entity';
 import { DteDocumentResponseDto } from '../dte/dto/dte-document-response.dto';
 import { PaymentStatus } from '../cash-registers/entities/payment.entity';
 import { PaymentMethodType } from '../cash-registers/entities/payment-method.entity';
@@ -56,6 +57,7 @@ export type SaleCommerceSummary = {
   origin: 'WEB';
   paymentProvider: string;
   isTest: boolean;
+  customerDetails?: CommerceOrder['customerDetails'];
 };
 
 export type SaleView = {

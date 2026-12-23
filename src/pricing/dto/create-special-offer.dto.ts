@@ -218,7 +218,7 @@ export class CreateSpecialOfferDto {
   scope?: DiscountScope;
 
   @ApiProperty({
-    description: 'Si la oferta es exclusiva (impide descuentos manuales)',
+    description: 'Impide combinar descuentos en los productos participantes. Las ofertas exclusivas de precio para todo el inventario se aplican al final, solo a productos sin otro descuento.',
     required: false,
   })
   @IsOptional()

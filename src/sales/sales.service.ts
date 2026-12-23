@@ -68,6 +68,7 @@ import {
   listSales,
   loadSale,
   loadSaleCommerce,
+  loadSaleItemVariants,
   nextSaleFolio,
 } from './sales-repository.helpers';
 import { toSaleView } from './sales-view.mapper';
@@ -746,8 +747,10 @@ export class SalesService {
             }
           : undefined;
       const sale = await loadSale(manager, saleID, storeID, ownership);
-      const commerce = await loadSaleCommerce(manager, [sale]);
-      return toSaleView(sale, undefined, commerce.get(sale.saleID));
+      const commerce = await loadSaleCommerce(manager, [sale], true);
+      const items = await loadSaleItemVariants(manager, sale);
+      const view = toSaleView(sale, undefined, commerce.get(sale.saleID));
+      return { ...view, sale: { ...view.sale, items } };
     });
   }
 

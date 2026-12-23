@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { SalesService } from './sales.service';
 import { CommerceOrder } from '../commerce/entities/commerce-order.entity';
+import { ProductVariation } from '../products/entities/product-variation.entity';
 import { User } from '../users/entities/user.entity';
 import {
   Sale,
@@ -37,6 +38,7 @@ function createManagerMock(
     consumedReferenceItems?: any[];
     payments?: any[];
     commerceOrders?: Partial<CommerceOrder>[];
+    variants?: Partial<ProductVariation>[];
     sales?: any[];
   } = {},
 ) {
@@ -186,6 +188,9 @@ function createManagerMock(
         return {
           find: jest.fn(async () => consumedReferenceItems),
         };
+      }
+      if (entity === ProductVariation) {
+        return { find: jest.fn(async () => initial.variants ?? []) };
       }
       if (entity === CommerceOrder) {
         return { find: jest.fn(async () => initial.commerceOrders ?? []) };
@@ -404,18 +409,24 @@ describe('SalesService', () => {
       saleID: 'web-sale',
       tenantID: 'tenant-1',
       storeID: 'store-1',
-      items: [],
+      items: [{ saleItemID: 'item-1', variationID: 'var-1', sku: 'SKU-1' }],
       store: { storeID: 'store-1' },
     };
     const posSale = { ...webSale, saleID: 'pos-sale' };
     ctx = createManagerMock({
       sale: webSale,
       sales: [webSale, posSale],
+      variants: [{ variationID: 'var-1', variation: '43', subVariation: 'Negro' }],
       commerceOrders: [
         {
           saleID: webSale.saleID,
           paymentProvider: 'mercadopago',
           isTest: true,
+          customerDetails: {
+            phone: '+56912345678',
+            shipping: { street: 'Calle 1', comuna: 'Buin', region: 'Metropolitana' },
+            notes: 'Dejar en porteria',
+          },
         },
       ],
     });
@@ -429,8 +440,16 @@ describe('SalesService', () => {
       origin: 'WEB',
       paymentProvider: 'mercadopago',
       isTest: true,
+      customerDetails: {
+        phone: '+56912345678',
+        shipping: { street: 'Calle 1', comuna: 'Buin', region: 'Metropolitana' },
+        notes: 'Dejar en porteria',
+      },
     });
-    expect(list.sales[0].sale.commerce).toEqual(detail.sale.commerce);
+    expect(detail.sale.items[0]).toMatchObject({ size: '43', color: 'Negro' });
+    expect(list.sales[0].sale.commerce).toEqual({
+      origin: 'WEB', paymentProvider: 'mercadopago', isTest: true,
+    });
     expect(list.sales[1].sale.commerce).toBeNull();
     expect(detail.sale.payments).toEqual([]);
     expect(ctx.manager.save).not.toHaveBeenCalled();

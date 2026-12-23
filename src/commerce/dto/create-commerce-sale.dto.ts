@@ -60,6 +60,13 @@ export class CommerceShippingDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) serviceName?: string;
 }
 
+export class CommerceCustomerDetailsDto {
+  @ApiProperty({ type: String, nullable: true }) phone!: string | null;
+  @ApiProperty({ type: CommerceShippingDto, nullable: true })
+  shipping!: CommerceShippingDto | null;
+  @ApiProperty({ type: String, nullable: true }) notes!: string | null;
+}
+
 export class CommercePaymentDto {
   @ApiProperty({ example: 'mercadopago' })
   @Matches(/^[a-z][a-z0-9_-]{0,31}$/)

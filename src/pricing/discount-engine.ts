@@ -30,6 +30,53 @@ export type MutableCartLine = {
   storeProduct: StoreProduct;
 };
 
+export function eligibleOfferLines(
+  lines: MutableCartLine[],
+  offer: SpecialOffer,
+  exclusiveLines: Set<MutableCartLine>,
+): MutableCartLine[] {
+  return lines.filter(
+    (line) =>
+      !exclusiveLines.has(line) &&
+      (!offer.exclusive ||
+        !line.discountsApplied.some(
+          (discount) =>
+            discount.applied && discount.resultingPrice < discount.previousPrice,
+        )),
+  );
+}
+
+export function applyOfferToLines(
+  lines: MutableCartLine[],
+  offer: SpecialOffer,
+  exclusiveLines: Set<MutableCartLine>,
+): void {
+  if (!lines.length) return;
+  const previousTotals = lines.map((line) => line.currentTotal);
+  switch (offer.discountType) {
+    case DiscountType.SECOND_UNIT_PERCENTAGE:
+      applySecondUnitPercentage(lines, offer);
+      break;
+    case DiscountType.BUY_X_GET_Y:
+      applyBuyXGetY(lines, offer);
+      break;
+    case DiscountType.BUNDLE:
+      applyBundle(lines, offer);
+      break;
+    default:
+      for (const line of lines) applyStandardOffer(line, offer);
+  }
+
+  // Quantity offers can require full-price units as well as discounted units.
+  // Lock their participating lines only when the offer actually reduces a price.
+  if (
+    offer.exclusive &&
+    lines.some((line, index) => line.currentTotal < previousTotals[index])
+  ) {
+    for (const line of lines) exclusiveLines.add(line);
+  }
+}
+
 function toMoney(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
 }

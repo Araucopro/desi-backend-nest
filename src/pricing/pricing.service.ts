@@ -12,10 +12,7 @@ import { availablePromotions, type OfferPromotion } from './offer-presentation';
 import { StoreProduct } from '../relations/storeproduct/entities/storeproduct.entity';
 import { Product } from '../products/entities/product.entity';
 import { ProductVariation } from '../products/entities/product-variation.entity';
-import {
-  DiscountType,
-  OfferSalesChannel,
-} from './entities/special-offer.entity';
+import { OfferSalesChannel } from './entities/special-offer.entity';
 import {
   BreakdownEntry,
   CalculateCartInput,
@@ -33,11 +30,9 @@ import { TenantContextService } from '../multitenant/tenant-context.service';
 import { TransactionRunnerService } from '../common/services/transaction-runner.service';
 import { roundClpCash } from '../common/utils/money.util';
 import {
-  applyBundle,
-  applyBuyXGetY,
   applyManualDiscount,
-  applySecondUnitPercentage,
-  applyStandardOffer,
+  applyOfferToLines,
+  eligibleOfferLines,
   MutableCartLine,
   recordManualIgnored,
 } from './discount-engine';
@@ -205,7 +200,7 @@ export class PricingService {
         pricingDate,
         manager,
       );
-      let exclusiveApplied = false;
+      const exclusiveLines = new Set<MutableCartLine>();
 
       for (const offer of offers) {
         const applicableIDs =
@@ -214,49 +209,32 @@ export class PricingService {
             cartContext,
             manager,
           );
-        const applicableLines = lines.filter((line) =>
-          applicableIDs.has(line.storeProductID),
+        const applicableLines = eligibleOfferLines(
+          lines.filter((line) => applicableIDs.has(line.storeProductID)),
+          offer,
+          exclusiveLines,
         );
-        if (!applicableLines.length) continue;
-
-        if (offer.discountType === DiscountType.SECOND_UNIT_PERCENTAGE) {
-          if (!applySecondUnitPercentage(applicableLines, offer)) continue;
-        } else if (offer.discountType === DiscountType.BUY_X_GET_Y) {
-          applyBuyXGetY(applicableLines, offer);
-        } else if (offer.discountType === DiscountType.BUNDLE) {
-          applyBundle(applicableLines, offer);
-        } else {
-          for (const line of applicableLines) {
-            applyStandardOffer(line, offer);
-          }
-        }
-
-        if (offer.exclusive) {
-          exclusiveApplied = true;
-          break;
-        }
+        applyOfferToLines(applicableLines, offer, exclusiveLines);
       }
 
       if (input.manualDiscount !== undefined && input.manualDiscount !== null) {
-        if (exclusiveApplied) {
-          for (const line of lines) {
+        for (const line of lines) {
+          if (exclusiveLines.has(line)) {
             recordManualIgnored(line, input.manualDiscount);
+            continue;
           }
-        } else {
-          for (const line of lines) {
-            await this.userDiscountValidator.validate(
-              {
-                userID: input.userID ?? null,
-                manualDiscount: input.manualDiscount,
-                storeProduct: line.storeProduct,
-                baseUnitPrice: line.baseUnitPrice,
-                currentUnitPrice: line.currentTotal / line.quantity,
-                quantity: line.quantity,
-              },
-              manager,
-            );
-            applyManualDiscount(line, input.manualDiscount);
-          }
+          await this.userDiscountValidator.validate(
+            {
+              userID: input.userID ?? null,
+              manualDiscount: input.manualDiscount,
+              storeProduct: line.storeProduct,
+              baseUnitPrice: line.baseUnitPrice,
+              currentUnitPrice: line.currentTotal / line.quantity,
+              quantity: line.quantity,
+            },
+            manager,
+          );
+          applyManualDiscount(line, input.manualDiscount);
         }
       }
 
@@ -398,18 +376,13 @@ export class PricingService {
       if (!line.storeID) continue;
       try {
         const offers = offersByStoreProductID.get(line.storeProductID) ?? [];
+        const exclusiveLines = new Set<MutableCartLine>();
+        const eligibleOffers = [];
         for (const offer of offers) {
-          if (offer.discountType === DiscountType.SECOND_UNIT_PERCENTAGE) {
-            if (!applySecondUnitPercentage([line], offer)) continue;
-          } else if (offer.discountType === DiscountType.BUY_X_GET_Y) {
-            applyBuyXGetY([line], offer);
-          } else if (offer.discountType === DiscountType.BUNDLE) {
-            applyBundle([line], offer);
-          } else {
-            applyStandardOffer(line, offer);
-          }
-
-          if (offer.exclusive) break;
+          const eligibleLines = eligibleOfferLines([line], offer, exclusiveLines);
+          if (!eligibleLines.length) continue;
+          eligibleOffers.push(offer);
+          applyOfferToLines(eligibleLines, offer, exclusiveLines);
         }
 
         if (!line.marginExempt) {
@@ -424,7 +397,7 @@ export class PricingService {
           (discount) => discount.source === 'AUTO' && discount.applied,
         );
         outcomes.set(line.storeProductID, {
-          promotions: availablePromotions(offers),
+          promotions: availablePromotions(eligibleOffers),
           result: {
             basePrice: item.basePrice,
             finalPrice: item.lineTotal,

@@ -6,6 +6,7 @@ import {
   DteDocumentPaymentType,
   DteDocumentStatus,
 } from '../../dte/entities/dte-document.entity';
+import { CommerceCustomerDetailsDto } from '../../commerce/dto/create-commerce-sale.dto';
 import { StoreType } from '../../stores/entities/store.entity';
 import { SaleFmaPago, SaleStatus, SaleType } from '../entities/sale.entity';
 
@@ -42,6 +43,12 @@ export class SaleItemDto {
 
   @ApiProperty({ description: 'SKU de la variación', example: 'CEM-25' })
   sku!: string;
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Talla o variante del producto, disponible en el detalle' })
+  size?: string | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true, description: 'Color o subvariante del producto, disponible en el detalle' })
+  color?: string | null;
 
   @ApiProperty({ description: 'Cantidad vendida', example: 2 })
   quantity!: number;
@@ -362,6 +369,12 @@ export class SaleCommerceSummaryDto {
 
   @ApiProperty({ description: 'Pago realizado con una cuenta de prueba' })
   isTest!: boolean;
+
+  @ApiPropertyOptional({
+    type: CommerceCustomerDetailsDto,
+    description: 'Datos de contacto y despacho del comprador disponibles en el detalle autorizado de la venta',
+  })
+  customerDetails?: CommerceCustomerDetailsDto;
 }
 
 export class SaleDto {
