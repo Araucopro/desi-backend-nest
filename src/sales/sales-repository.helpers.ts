@@ -12,6 +12,7 @@ import {
   PreparedSaleItem,
   SaleCommerceSummary,
 } from './sales.types';
+import { ProductVariation } from '../products/entities/product-variation.entity';
 import { CommerceOrder } from '../commerce/entities/commerce-order.entity';
 import { applyOwnershipScope } from '../common/authorization/apply-ownership-scope';
 import { PermissionScope } from '../roles/entities/role-permission.entity';
@@ -102,11 +103,14 @@ async function attachSalePayments(
 export async function loadSaleCommerce(
   manager: EntityManager,
   sales: Sale[],
+  includeCustomer = false,
 ): Promise<Map<string, SaleCommerceSummary>> {
   if (!sales.length) return new Map();
   const orders = await manager.getRepository(CommerceOrder).find({
     where: { saleID: In(sales.map((sale) => sale.saleID)) },
-    select: ['saleID', 'paymentProvider', 'isTest'],
+    select: includeCustomer
+      ? ['saleID', 'paymentProvider', 'isTest', 'customerDetails']
+      : ['saleID', 'paymentProvider', 'isTest'],
   });
   return new Map(
     orders.map((order) => [
@@ -115,9 +119,29 @@ export async function loadSaleCommerce(
         origin: 'WEB' as const,
         paymentProvider: order.paymentProvider,
         isTest: order.isTest,
+        ...(includeCustomer && order.customerDetails
+          ? { customerDetails: order.customerDetails }
+          : {}),
       },
     ]),
   );
+}
+
+export async function loadSaleItemVariants(manager: EntityManager, sale: Sale) {
+  const items = sale.items ?? [];
+  if (!items.length) return items;
+  const variants = await manager.getRepository(ProductVariation).find({
+    where: {
+      variationID: In([...new Set(items.map((item) => item.variationID))]),
+    },
+    select: ['variationID', 'variation', 'subVariation'],
+  });
+  const byID = new Map(variants.map((variant) => [variant.variationID, variant]));
+  return items.map((item) => ({
+    ...item,
+    size: byID.get(item.variationID)?.variation ?? null,
+    color: byID.get(item.variationID)?.subVariation ?? null,
+  }));
 }
 
 export async function nextSaleFolio(

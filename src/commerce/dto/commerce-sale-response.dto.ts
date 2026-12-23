@@ -2,15 +2,8 @@ import { ApiProperty } from '@nestjs/swagger';
 import { SaleResponseDto } from '../../sales/dto/sale-response.dto';
 import {
   CommercePaymentDto,
-  CommerceShippingDto,
+  CommerceCustomerDetailsDto,
 } from './create-commerce-sale.dto';
-
-export class CommerceCustomerDetailsDto {
-  @ApiProperty({ type: String, nullable: true }) phone!: string | null;
-  @ApiProperty({ type: CommerceShippingDto, nullable: true })
-  shipping!: CommerceShippingDto | null;
-  @ApiProperty({ type: String, nullable: true }) notes!: string | null;
-}
 
 export class CommerceSaleResponseDto extends SaleResponseDto {
   @ApiProperty({ format: 'uuid' }) commerceOrderID!: string;

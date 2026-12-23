@@ -194,6 +194,20 @@ export function resolveOfferPriority(offer: SpecialOffer): number {
 }
 
 export function sortOffers(left: SpecialOffer, right: SpecialOffer): number {
+  // An exclusive store-wide campaign is a fallback for products without
+  // another promotion, regardless of when that campaign was created.
+  const fallback = (offer: SpecialOffer) =>
+    offer.exclusive &&
+    offer.targetScope === OfferTargetScope.STORE &&
+    [
+      DiscountType.PERCENTAGE,
+      DiscountType.FIXED_AMOUNT,
+      DiscountType.FIXED_PRICE,
+    ].includes(offer.discountType)
+      ? 1
+      : 0;
+  const fallbackDiff = fallback(left) - fallback(right);
+  if (fallbackDiff !== 0) return fallbackDiff;
   const priorityDiff = (left.priority ?? 0) - (right.priority ?? 0);
   if (priorityDiff !== 0) return priorityDiff;
   const startDiff =

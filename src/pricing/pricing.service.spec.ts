@@ -6,6 +6,7 @@ import { PricingService } from './pricing.service';
 import { Product } from '../products/entities/product.entity';
 import { PriceHistory } from './entities/price-history.entity';
 import { OfferService } from './offer.service';
+import { sortOffers } from './offer-engine';
 import { MarginValidator } from './validators/margin.validator';
 import { UserDiscountValidator } from './validators/user-discount.validator';
 import {
@@ -606,6 +607,47 @@ describe('PricingService', () => {
     expect(result.items[0].lineTotal).toBe(1700);
     expect(result.items[1].lineTotal).toBe(350);
   });
+
+  it.each([false, true])(
+    'keeps 50%% on selected products and applies an exclusive 25%% to the rest (specific exclusive: %s)',
+    async (specificExclusive) => {
+      const sp1 = storeProduct({ storeProductID: 'sp-1', priceList: 88900 });
+      const sp2 = storeProduct({ storeProductID: 'sp-2', priceList: 10000 });
+      manager.find.mockResolvedValue([sp1, sp2]);
+      const general = offer({
+        offerID: 'general', value: 25, exclusive: true,
+        startDate: new Date('2026-12-23'),
+      });
+      const specific = offer({
+        offerID: 'specific', value: 50, targetScope: OfferTargetScope.BRAND,
+        brand: 'MarcaX', exclusive: specificExclusive,
+      });
+      const offers = [general, specific].sort(sortOffers);
+      expect(offers[0].offerID).toBe('specific');
+      offerService.getApplicableOffers.mockResolvedValue(offers);
+      offerService.getApplicableStoreProductIDs.mockImplementation(
+        async (current: SpecialOffer) => new Set(current.offerID === 'specific' ? ['sp-1'] : ['sp-1', 'sp-2']),
+      );
+      const result = await service.calculateCart({
+        storeID: 'store-1',
+        items: [{ storeProductID: 'sp-1', quantity: 1 }, { storeProductID: 'sp-2', quantity: 1 }],
+      });
+      expect(result.items.map((item) => item.lineTotal)).toEqual([44450, 7500]);
+      expect(result.items.map((item) => item.discountsApplied.map((discount) => discount.offerID)))
+        .toEqual([['specific'], ['general']]);
+
+      offerService.getApplicableOffersForItems.mockResolvedValue(
+        new Map([['sp-1', offers], ['sp-2', [general]]]),
+      );
+      const catalog = await service.calculatePricesForProductList(manager as never,
+        [sp1, sp2].map((sp) => ({ storeProduct: sp, variation: sp.variation, product: sp.variation.product })),
+      );
+      expect(catalog.get('sp-1')?.result?.finalPrice).toBe(44450);
+      expect(catalog.get('sp-2')?.result?.finalPrice).toBe(7500);
+      expect(catalog.get('sp-1')?.promotions?.map((promo) => promo.offerID)).toEqual(['specific']);
+      expect(catalog.get('sp-2')?.promotions?.map((promo) => promo.offerID)).toEqual(['general']);
+    },
+  );
 
   it.each([
     [1, 900],

@@ -49,14 +49,9 @@ function present(source: PromotionSource): OfferPromotion {
   };
 }
 
-/** Public metadata only; callers must supply offers already matched to tenant, store and channel. */
+/** Public metadata for offers the pricing engine has already deemed eligible. */
 export function availablePromotions(offers: SpecialOffer[]): OfferPromotion[] {
-  const summaries: OfferPromotion[] = [];
-  for (const offer of offers) {
-    summaries.push(present(offer));
-    if (offer.exclusive) break;
-  }
-  return summaries;
+  return offers.map(present);
 }
 
 export function appliedPromotions(

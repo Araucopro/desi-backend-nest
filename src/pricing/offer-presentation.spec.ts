@@ -54,13 +54,13 @@ describe('public promotion metadata', () => {
       },
     ]);
   });
-  it('stops advertising offers after an exclusive rule', () => {
+  it('presents eligible quantity offers together with a promotion that can apply before a pair is formed', () => {
     expect(
       availablePromotions([
         { ...offer, exclusive: true },
-        { ...offer, offerID: 'ignored' },
-      ]),
-    ).toHaveLength(1);
+        { ...offer, offerID: 'eligible' },
+      ]).map((promotion) => promotion.offerID),
+    ).toEqual([offer.offerID, 'eligible']);
   });
   it('identifies the free line as a real applied 2x1 discount', () => {
     const discount = {
