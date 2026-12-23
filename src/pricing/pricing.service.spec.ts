@@ -291,6 +291,24 @@ describe('PricingService', () => {
     expect(result.basePrice).toBe(120);
     expect(result.finalPrice).toBe(120);
     expect(marginValidator.validate).toHaveBeenCalledWith(50, 120);
+
+    const { variation, ...storeProductWithoutVariation } = franchise;
+    offerService.getApplicableOffersForItems.mockResolvedValue(new Map());
+    const catalog = await service.calculatePricesForProductList(
+      manager as never,
+      [
+        {
+          storeProduct: storeProductWithoutVariation as StoreProduct,
+          variation,
+          product: variation.product,
+        },
+      ],
+    );
+    expect(catalog.get(franchise.storeProductID)?.result).toMatchObject({
+      basePrice: 120,
+      finalPrice: 120,
+      pricingContext: { variationID: variation.variationID },
+    });
   });
 
   it('calculates product-list prices in batch while evaluating each StoreProduct alone', async () => {
